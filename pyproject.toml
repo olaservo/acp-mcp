@@ -1,0 +1,30 @@
+[project]
+name = "acp-mcp"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "olaservo", email = "olahungerford@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "agent-client-protocol[http]==0.12.1",
+    "mcp>=1.27,<2",
+]
+
+[project.scripts]
+acp-mcp = "acp_mcp:main"
+
+[build-system]
+requires = ["uv_build>=0.11.7,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.16.4",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
