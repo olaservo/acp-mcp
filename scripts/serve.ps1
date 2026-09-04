@@ -1,9 +1,9 @@
 # Start goose serve (loopback) and acp-mcp (LAN-facing) for the robot to reach.
-#   .\scripts\serve.ps1                 # defaults: port 8766, allow "reachy"
+#   .\scripts\serve.ps1                 # defaults: port 8770, allow "reachy"
 #   .\scripts\serve.ps1 -Port 8765 -AllowTools "reachy,write"
 # goose serve stays on 127.0.0.1:3284; only acp-mcp binds to all interfaces.
 param(
-    [int]$Port = 8766,
+    [int]$Port = 8770,
     [string]$AllowTools = "reachy",
     [string]$SecretKey = "dev-secret",
     [string]$Cwd = "$HOME\reachy-goose-sandbox",
