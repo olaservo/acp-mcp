@@ -98,6 +98,8 @@ async def _run_prompt_with_updates_and_cancel():
     assert turn.answer == "partial "
     assert session.state == "idle" and session.history == [turn]
     assert not await session.cancel()
+    status = session.status()
+    assert status["state"] == "idle" and status["answer"] == "partial " and status["cancel_requested"]
 
 
 def test_prompt_updates_and_cancel():
@@ -139,3 +141,6 @@ def test_broker_unknown_agent_and_session():
         broker.connection("nope")
     with pytest.raises(KeyError):
         broker.find_session("missing")
+    with pytest.raises(KeyError):
+        broker.find_session()
+    assert broker.default_agent == "goose"

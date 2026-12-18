@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from acp import PROTOCOL_VERSION, RequestError, connect_to_agent, text_block
+from acp import PROTOCOL_VERSION, RequestError, connect_to_agent
 from acp.client.connection import ClientSideConnection
 from acp.schema import (
     AgentMessageChunk,
@@ -20,6 +20,7 @@ from acp.schema import (
     Implementation,
     PermissionOption,
     RequestPermissionResponse,
+    TextContentBlock,
     ToolCallProgress,
     ToolCallStart,
     ToolCallUpdate,
@@ -74,14 +75,14 @@ class Turn:
             return "thinking"
         return None
 
-    def snapshot(self, *, full_text: bool = True) -> dict:
+    def snapshot(self) -> dict:
         return {
             "prompt": self.prompt,
             "stop_reason": self.stop_reason,
             "cancel_requested": self.cancel_requested,
             "error": self.error,
             "elapsed_s": self.elapsed_s,
-            "answer": self.answer if full_text else self.answer[-2000:],
+            "answer": self.answer,
             "tool_calls": list(self.tool_calls.values()),
             "permissions": list(self.permissions),
             "last_activity": self.last_activity(),
@@ -138,6 +139,7 @@ class AgentSession:
         self.current: Turn | None = None
         self.history: list[Turn] = []
         self.closed = False
+        self._task: asyncio.Task[Turn] | None = None
 
     @property
     def agent_name(self) -> str:
@@ -150,41 +152,54 @@ class AgentSession:
         return "running" if self.current else "idle"
 
     def status(self) -> dict:
+        """The current turn, or the last one. Same shape as an ask_agent result."""
         turn = self.current or (self.history[-1] if self.history else None)
         return {
             "session": self.session_id,
             "agent": self.agent_name,
             "state": self.state,
-            "turns_completed": len(self.history),
-            "turn": turn.snapshot(full_text=False) if turn else None,
+            **(turn.snapshot() if turn else {}),
         }
 
-    async def prompt(self, text: str) -> Turn:
+    def start(self, text: str) -> asyncio.Task[Turn]:
+        """Begin a turn and return its task. The turn keeps running if the caller stops waiting."""
         if self.closed:
             raise UnknownSession(self.session_id)
         if self.current is not None:
             raise AgentBusy(self.session_id)
         turn = Turn(prompt=text)
         self.current = turn
+        self._task = asyncio.create_task(self._run(turn), name=f"turn-{self.session_id}")
+        return self._task
+
+    async def _run(self, turn: Turn) -> Turn:
         try:
-            response = await self.connection.conn.prompt(session_id=self.session_id, prompt=[text_block(text)])
+            response = await self.connection.conn.prompt(
+                session_id=self.session_id, prompt=[TextContentBlock(text=turn.prompt)]
+            )
             turn.stop_reason = response.stop_reason
         except RequestError as exc:
             turn.error = f"agent error: {exc}"
             turn.stop_reason = "error"
             log.warning("prompt on %s rejected: %s", self.session_id, turn.error)
+        except asyncio.CancelledError:
+            turn.error = "acp-mcp shut down during the turn"
+            turn.stop_reason = "error"
             raise
-        except BaseException as exc:
+        except Exception as exc:  # noqa: BLE001 - the turn records the failure
             turn.error = f"{type(exc).__name__}: {exc}"
-            turn.stop_reason = turn.stop_reason or "error"
+            turn.stop_reason = "error"
             log.warning("prompt on %s failed, dropping connection: %s", self.session_id, turn.error)
             await self.connection.drop()
-            raise
         finally:
             turn.finished = time.monotonic()
             self.history.append(turn)
             self.current = None
+        log.info("turn on %s ended: %s after %ss", self.session_id, turn.stop_reason, turn.elapsed_s)
         return turn
+
+    async def prompt(self, text: str) -> Turn:
+        return await self.start(text)
 
     async def cancel(self) -> bool:
         if self.current is None:
@@ -263,8 +278,11 @@ class AgentConnection:
         await self.close()
 
     async def close(self) -> None:
+        current = asyncio.current_task()
         for session in self.sessions.values():
             session.closed = True
+            if session._task is not None and session._task is not current and not session._task.done():
+                session._task.cancel()
         if self.conn is not None:
             conn, self.conn = self.conn, None
             try:
@@ -324,6 +342,11 @@ class Broker:
         self.cwd = cwd or os.getcwd()
         self.connections: dict[str, AgentConnection] = {}
         self.default_sessions: dict[str, str] = {}
+        self.last_session: str | None = None
+
+    @property
+    def default_agent(self) -> str:
+        return next(iter(self.agents))
 
     def connection(self, agent: str) -> AgentConnection:
         if agent not in self.agents:
@@ -332,13 +355,22 @@ class Broker:
             self.connections[agent] = AgentConnection(self.agents[agent], self.policy, self.cwd)
         return self.connections[agent]
 
-    def find_session(self, session_id: str) -> AgentSession:
+    def find_session(self, session_id: str | None = None) -> AgentSession:
+        """The named session, or the one used most recently."""
+        session_id = session_id or self.last_session
+        if session_id is None:
+            raise UnknownSession("no session yet")
         for connection in self.connections.values():
             if session_id in connection.sessions:
                 return connection.sessions[session_id]
         raise UnknownSession(session_id)
 
-    async def resolve_session(self, agent: str, session_id: str | None, new_session: bool) -> AgentSession:
+    async def resolve_session(self, agent: str | None, session_id: str | None, new_session: bool) -> AgentSession:
+        session = await self._resolve_session(agent or self.default_agent, session_id, new_session)
+        self.last_session = session.session_id
+        return session
+
+    async def _resolve_session(self, agent: str, session_id: str | None, new_session: bool) -> AgentSession:
         if session_id and not new_session:
             return self.find_session(session_id)
         connection = self.connection(agent)
