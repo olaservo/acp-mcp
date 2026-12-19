@@ -7,6 +7,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from acp import PROTOCOL_VERSION, RequestError, connect_to_agent
@@ -27,11 +28,12 @@ from acp.schema import (
     UserMessageChunk,
 )
 
-from .config import AgentConfig, PermissionPolicy
+from .config import AgentConfig, PermissionPolicy, allow_file_request
 
 log = logging.getLogger(__name__)
 
 MAX_EVENTS = 200
+STDIO_LINE_LIMIT = 16 * 1024 * 1024
 
 
 class AgentBusy(Exception):
@@ -225,12 +227,13 @@ class AgentConnection:
     def __init__(self, config: AgentConfig, policy: PermissionPolicy, cwd: str) -> None:
         self.config = config
         self.policy = policy
-        self.cwd = cwd
+        self.cwd = str((Path(cwd) / config.cwd).resolve()) if config.cwd else cwd
         self.conn: ClientSideConnection | None = None
         self.sessions: dict[str, AgentSession] = {}
         self.agent_info: dict | None = None
         self._lock = asyncio.Lock()
         self._stdio_cm: Any = None
+        self._stderr_task: asyncio.Task | None = None
 
     async def ensure_connected(self) -> ClientSideConnection:
         async with self._lock:
@@ -248,8 +251,20 @@ class AgentConnection:
                 from acp import spawn_agent_process
 
                 command = list(self.config.command or ())
-                self._stdio_cm = spawn_agent_process(self, command[0], *command[1:], cwd=self.config.cwd)
-                conn, _process = await self._stdio_cm.__aenter__()
+                # Keep the owner's sign-in environment, without passing the bridge
+                # token or other friends' configuration down to each child.
+                env = {**os.environ, **(self.config.env or {})}
+                env = {k: v for k, v in env.items() if not k.upper().startswith("ACP_MCP_")}
+                self._stdio_cm = spawn_agent_process(
+                    self,
+                    command[0],
+                    *command[1:],
+                    env=env,
+                    cwd=self.cwd if self.config.cwd else None,
+                    transport_kwargs={"limit": STDIO_LINE_LIMIT},
+                )
+                conn, process = await self._stdio_cm.__aenter__()
+                self._stderr_task = asyncio.create_task(self._log_stderr(process.stderr))
             init = await conn.initialize(
                 protocol_version=PROTOCOL_VERSION,
                 client_capabilities=ClientCapabilities(),
@@ -264,6 +279,11 @@ class AgentConnection:
             self.conn = conn
             log.info("connected to %s (%s)", self.config.name, self.agent_info)
             return conn
+
+    async def _log_stderr(self, stream: asyncio.StreamReader | None) -> None:
+        """Drain the agent's stderr so it cannot fill up and stall, and keep it in the log."""
+        while stream is not None and (line := await stream.readline()):
+            log.info("[%s] %s", self.config.name, line.decode(errors="replace").rstrip())
 
     async def new_session(self) -> AgentSession:
         conn = await self.ensure_connected()
@@ -292,6 +312,9 @@ class AgentConnection:
         if self._stdio_cm is not None:
             await self._stdio_cm.__aexit__(None, None, None)
             self._stdio_cm = None
+        if self._stderr_task is not None:
+            self._stderr_task.cancel()
+            self._stderr_task = None
 
     # --- ACP Client protocol ---------------------------------------------------------------
 
@@ -302,6 +325,10 @@ class AgentConnection:
             return
         session.on_update(update)
 
+    async def ext_notification(self, method: str, params: dict[str, Any]) -> None:
+        # Adapters send their own notices, such as sign-in status. Nothing here acts on them.
+        log.debug("[%s] notification %s", self.config.name, method)
+
     async def request_permission(
         self,
         session_id: str,
@@ -310,8 +337,18 @@ class AgentConnection:
         **kwargs: Any,
     ) -> RequestPermissionResponse:
         title = tool_call.title or tool_call.tool_call_id
-        allow = self.policy.decide(title)
-        wanted = ("allow_once", "allow_always") if allow else ("reject_once", "reject_always")
+        access = self.config.file_access
+        if access is None:
+            allow = self.policy.decide(title)
+            wanted = ("allow_once", "allow_always") if allow else ("reject_once", "reject_always")
+        else:
+            allow = (
+                session_id in self.sessions
+                and self.sessions[session_id].current is not None
+                and not any(part in title.lower() for part in self.policy.deny)
+                and allow_file_request(access, self.cwd, tool_call)
+            )
+            wanted = ("allow_once", "reject_once") if allow else ("reject_once",)
         chosen = next((o for k in wanted for o in options if o.kind == k), None)
         session = self.sessions.get(session_id)
         record = {
@@ -342,7 +379,8 @@ class Broker:
         self.cwd = cwd or os.getcwd()
         self.connections: dict[str, AgentConnection] = {}
         self.default_sessions: dict[str, str] = {}
-        self.last_session: str | None = None
+        self._last: AgentSession | None = None
+        self._session_locks: dict[str, asyncio.Lock] = {}
 
     @property
     def default_agent(self) -> str:
@@ -355,33 +393,73 @@ class Broker:
             self.connections[agent] = AgentConnection(self.agents[agent], self.policy, self.cwd)
         return self.connections[agent]
 
-    def find_session(self, session_id: str | None = None) -> AgentSession:
+    def find_session(self, session_id: str | None = None, agent: str | None = None) -> AgentSession:
         """The named session, or the one used most recently."""
-        session_id = session_id or self.last_session
-        if session_id is None:
+        if session_id is None and self._last is not None and (not agent or agent == self._last.agent_name):
+            return self._last
+        matches = [
+            conn.sessions[session_id]
+            for name, conn in self.connections.items()
+            if (not agent or agent == name) and session_id in conn.sessions
+        ]
+        if len(matches) > 1:
+            raise ValueError("More than one agent uses this session ID. Specify the agent too.")
+        if not matches:
+            raise UnknownSession(session_id or "no session yet")
+        return matches[0]
+
+    def sessions_for(self, agent: str | None = None, session_id: str | None = None) -> list[AgentSession]:
+        """What a status or cancel call means: a named session, one agent's session, or every agent's."""
+        if session_id:
+            return [self.find_session(session_id, agent)]
+        if agent:
+            if agent not in self.agents:
+                raise KeyError(f"unknown agent {agent!r}; configured: {sorted(self.agents)}")
+            if agent not in self.default_sessions:
+                raise UnknownSession(f"{agent} has not been asked anything yet")
+            return [self.find_session(self.default_sessions[agent], agent)]
+        sessions = [self.find_session(sid, name) for name, sid in self.default_sessions.items()]
+        # A warmed connection has no task to report until its first prompt.
+        sessions = [s for s in sessions if s.current or s.history]
+        sessions.extend(
+            sess
+            for conn in self.connections.values()
+            for sess in conn.sessions.values()
+            if sess not in sessions and (sess.current or sess is self._last)
+        )
+        if not sessions:
             raise UnknownSession("no session yet")
-        for connection in self.connections.values():
-            if session_id in connection.sessions:
-                return connection.sessions[session_id]
-        raise UnknownSession(session_id)
+        return sessions
 
     async def resolve_session(self, agent: str | None, session_id: str | None, new_session: bool) -> AgentSession:
-        session = await self._resolve_session(agent or self.default_agent, session_id, new_session)
-        self.last_session = session.session_id
+        if session_id and not new_session:
+            session = self.find_session(session_id, agent)
+        else:
+            session = await self._resolve_session(agent or self.default_agent, new_session)
+        self._last = session
         return session
 
-    async def _resolve_session(self, agent: str, session_id: str | None, new_session: bool) -> AgentSession:
-        if session_id and not new_session:
-            return self.find_session(session_id)
+    async def _resolve_session(self, agent: str, new_session: bool) -> AgentSession:
         connection = self.connection(agent)
-        if not new_session:
-            default = self.default_sessions.get(agent)
-            if default and default in connection.sessions and not connection.sessions[default].closed:
-                return connection.sessions[default]
-        session = await connection.new_session()
-        if not new_session or agent not in self.default_sessions:
+        # A first call can arrive while this agent is warming up.
+        async with self._session_locks.setdefault(agent, asyncio.Lock()):
+            default = connection.sessions.get(self.default_sessions.get(agent, ""))
+            if not new_session and default and not default.closed:
+                return default
+            session = await connection.new_session()
             self.default_sessions[agent] = session.session_id
-        return session
+            return session
+
+    async def warm_up(self) -> None:
+        """Connect every agent and open its session, so the first ask does not pay for the start-up."""
+
+        async def one(agent: str) -> None:
+            try:
+                await self._resolve_session(agent, False)
+            except Exception as exc:  # noqa: BLE001 - the first ask will try again and report it
+                log.warning("could not start %s: %s: %s", agent, type(exc).__name__, exc)
+
+        await asyncio.gather(*(one(agent) for agent in self.agents))
 
     def list_sessions(self) -> list[dict]:
         return [s.status() for c in self.connections.values() for s in c.sessions.values()]

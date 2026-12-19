@@ -24,6 +24,16 @@ INSTRUCTIONS = (
     "The agent remembers earlier tasks, so follow-up prompts keep context."
 )
 
+ASK_AGENT = """Hand a task to an assistant agent that runs on the owner's computer, and get its answer.
+
+Use it for anything you cannot do or do not know yourself: work in files and projects, research,
+tasks with several steps, or questions that need tools. Follow-up tasks can be short, because the
+agent remembers the earlier ones.
+
+If `state` is "idle" the task is finished: tell the person what `answer` says, in your own words.
+If `state` is "running" the agent is still working: say you are checking, keep talking with the
+person, and call agent_status later for the answer. Do not call ask_agent again for the same task."""
+
 PROGRESS_INTERVAL_S = 2.0
 # The Reachy Mini conversation app gives a remote tool call 30 s.
 DEFAULT_WAIT_S = 20.0
@@ -44,7 +54,18 @@ def build_server(
     # conversation app opens a session per tool call. The broker has to outlive them.
     mcp = FastMCP("acp-mcp", instructions=INSTRUCTIONS, host=host, port=port)
 
-    @mcp.tool()
+    ask_description = ASK_AGENT
+    if len(broker.agents) > 1:
+        friends = "\n".join(
+            f"- {cfg.name}: {cfg.description}" if cfg.description else f"- {cfg.name}" for cfg in broker.agents.values()
+        )
+        ask_description += (
+            f"\n\nAgents you can ask, by their `agent` name:\n{friends}\n"
+            f"With no `agent`, {broker.default_agent} gets the task. Several agents can work at the same time, "
+            "each on its own task, so you can ask more than one."
+        )
+
+    @mcp.tool(description=ask_description)
     async def ask_agent(
         prompt: Annotated[
             str,
@@ -53,7 +74,9 @@ def build_server(
                 "detail the person gave."
             ),
         ],
-        agent: Annotated[str | None, Field(description="Leave empty unless the person names an agent.")] = None,
+        agent: Annotated[
+            str | None, Field(description="Which agent to ask. Leave empty unless the person names one.")
+        ] = None,
         session: Annotated[str | None, Field(description="Leave empty to continue the current session.")] = None,
         new_session: Annotated[
             bool, Field(description="True only when the person asks to start over with no memory of earlier tasks.")
@@ -63,19 +86,9 @@ def build_server(
         ] = None,
         ctx: Context | None = None,
     ) -> dict:
-        """Hand a task to an assistant agent that runs on the owner's computer, and get its answer.
-
-        Use it for anything you cannot do or do not know yourself: work in files and projects, research,
-        tasks with several steps, or questions that need tools. Follow-up tasks can be short, because the
-        agent remembers the earlier ones.
-
-        If `state` is "idle" the task is finished: tell the person what `answer` says, in your own words.
-        If `state` is "running" the agent is still working: say you are checking, keep talking with the
-        person, and call agent_status later for the answer. Do not call ask_agent again for the same task.
-        """
         try:
             sess = await broker.resolve_session(agent, session, new_session)
-        except (KeyError, UnknownSession) as exc:
+        except (KeyError, ValueError) as exc:
             return {"error": str(exc)}
         except Exception as exc:  # noqa: BLE001 - surface any transport failure to the caller
             return {"error": f"could not reach agent {agent or broker.default_agent!r}: {type(exc).__name__}: {exc}"}
@@ -84,7 +97,7 @@ def build_server(
             task = sess.start(prompt)
         except AgentBusy:
             return {
-                "error": "The agent is still working on the earlier task. Wait for it, or cancel it first.",
+                "error": f"{sess.agent_name} is still working on its earlier task. Wait for it, or cancel it first.",
                 **sess.status(),
             }
         log.info("ask_agent on %s (%s): %.200s", sess.session_id, sess.agent_name, prompt)
@@ -108,39 +121,55 @@ def build_server(
             result["note"] = "Still working. Call agent_status later for the answer."
         return result
 
+    def found_sessions(agent: str | None, session: str | None) -> list | dict:
+        try:
+            return broker.sessions_for(agent, session)
+        except UnknownSession:
+            return {"error": "No such task. Nothing has been asked yet."}
+        except (KeyError, ValueError) as exc:
+            return {"error": str(exc.args[0])}
+
     @mcp.tool()
     async def agent_status(
-        session: Annotated[str | None, Field(description="Leave empty for the most recent task.")] = None,
+        agent: Annotated[str | None, Field(description="Which agent to check. Leave empty for all of them.")] = None,
+        session: Annotated[str | None, Field(description="Leave empty.")] = None,
     ) -> dict:
-        """Check on the task given to the agent with ask_agent.
+        """Check on the tasks given to agents with ask_agent.
 
-        `state` "running" means it is still working: `last_activity` says what it is doing and `answer`
+        `state` "running" means the agent is still working: `last_activity` says what it is doing and `answer`
         holds what it has written so far. `state` "idle" means it has finished and `answer` is the result.
+        When more than one agent has been asked, `tasks` lists each agent's task.
         """
-        try:
-            return broker.find_session(session).status()
-        except UnknownSession:
-            return {"error": "No such task. Nothing has been asked yet.", "sessions": broker.list_sessions()}
+        found = found_sessions(agent, session)
+        if isinstance(found, dict):
+            return found
+        if len(found) == 1:
+            return found[0].status()
+        return {"tasks": [sess.status() for sess in found]}
 
     @mcp.tool()
     async def cancel(
-        session: Annotated[str | None, Field(description="Leave empty for the most recent task.")] = None,
+        agent: Annotated[
+            str | None, Field(description="Which agent to stop. Leave empty to stop every agent that is working.")
+        ] = None,
+        session: Annotated[str | None, Field(description="Leave empty.")] = None,
     ) -> dict:
-        """Stop the task the agent is working on. Use it when the person says to stop or never mind.
+        """Stop the task an agent is working on. Use it when the person says to stop, hang up or never mind.
 
         What the agent had written so far stays in `answer`.
         """
-        try:
-            sess = broker.find_session(session)
-        except UnknownSession:
-            return {"error": "No such task. Nothing has been asked yet."}
-        task = sess._task
-        cancelled = await sess.cancel()
-        if cancelled and task is not None:
-            # Give the agent a moment to end the turn, so the reply says it stopped.
-            await asyncio.wait({task}, timeout=CANCEL_WAIT_S)
-        log.info("cancel on %s: %s", sess.session_id, "sent" if cancelled else "nothing running")
-        return {"cancelled": cancelled, **sess.status()}
+        found = found_sessions(agent, session)
+        if isinstance(found, dict):
+            return found
+        tasks = [sess._task for sess in found if sess.current is not None and sess._task is not None]
+        stopped = [sess.agent_name for sess in found if await sess.cancel()]
+        log.info("cancel: %s", ", ".join(stopped) or "nothing running")
+        if tasks:
+            # Give the agents a moment to end their turns, so the reply says they stopped.
+            await asyncio.wait(tasks, timeout=CANCEL_WAIT_S)
+        if len(found) == 1:
+            return {"cancelled": bool(stopped), **found[0].status()}
+        return {"cancelled": stopped, "tasks": [sess.status() for sess in found]}
 
     @mcp.tool()
     async def list_agents() -> dict:
@@ -180,14 +209,19 @@ def main(argv: list[str] | None = None) -> None:
     import uvicorn
 
     app = mcp.streamable_http_app()
+    warm = os.environ.get("ACP_MCP_WARM_UP", "1") != "0"
     sessions = app.router.lifespan_context
 
     @asynccontextmanager
     async def lifespan(starlette_app):
         async with sessions(starlette_app):
+            # Some agents take longer to start than a caller will wait for a tool call.
+            warm_up = asyncio.create_task(broker.warm_up()) if warm else None
             try:
                 yield
             finally:
+                if warm_up is not None:
+                    warm_up.cancel()
                 await broker.close()
 
     app.router.lifespan_context = lifespan

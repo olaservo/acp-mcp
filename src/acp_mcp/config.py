@@ -1,11 +1,13 @@
 """Agent registry and permission policy, both read from the environment.
 
-ACP_MCP_AGENTS              JSON object: name -> {url, token_env?, token?} or {command: [...], cwd?}
+ACP_MCP_AGENTS              JSON object: name -> {url, token_env?, token?} or {command: [...], cwd?, env?},
+                            each with an optional description that tells the caller what the agent is for
 ACP_MCP_AGENTS_FILE         path to the same JSON, used when ACP_MCP_AGENTS is unset
 ACP_MCP_PERMISSION_DEFAULT  allow | deny (default deny)
 ACP_MCP_ALLOW_TOOLS         comma-separated substrings; a permission request whose tool title
                             contains one (case-insensitive) is allowed
 ACP_MCP_DENY_TOOLS          same shape, checked first
+ACP_MCP_WARM_UP             0 to connect to an agent only when it is first asked (default: connect at start)
 ACP_MCP_CWD                 working directory handed to session/new (default: this process's cwd)
 """
 
@@ -16,6 +18,8 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+from acp.schema import ToolCallUpdate
 
 DEFAULT_AGENTS: dict[str, dict] = {
     "goose": {
@@ -33,6 +37,9 @@ class AgentConfig:
     token: str | None = None
     command: tuple[str, ...] | None = None
     cwd: str | None = None
+    env: Mapping[str, str] | None = None
+    description: str | None = None
+    file_access: str | None = None
 
     @classmethod
     def from_dict(cls, name: str, data: Mapping) -> AgentConfig:
@@ -48,7 +55,17 @@ class AgentConfig:
             token=data.get("token"),
             command=command,
             cwd=data.get("cwd"),
+            env=data.get("env"),
+            description=data.get("description"),
+            file_access=data.get("file_access"),
         )
+        if cfg.cwd is not None and not (isinstance(cfg.cwd, str) and cfg.cwd.strip()):
+            raise ValueError(f"agent {name!r}: cwd must be a non-empty path")
+        if "file_access" in data:
+            if cfg.file_access not in ("none", "read", "read_write"):
+                raise ValueError(f"agent {name!r}: file_access must be none, read or read_write")
+            if cfg.file_access != "none" and not cfg.cwd:
+                raise ValueError(f"agent {name!r}: file access needs an explicit cwd")
         if not cfg.url and not cfg.command:
             raise ValueError(f"agent {name!r}: needs either 'url' or 'command'")
         return cfg
@@ -63,10 +80,59 @@ class AgentConfig:
     def describe(self) -> dict:
         return {
             "name": self.name,
+            "description": self.description,
+            "file_access": self.file_access,
             "transport": "websocket" if self.url else "stdio",
             "target": self.url or " ".join(self.command or ()),
             "authenticated": self.resolve_token() is not None,
         }
+
+
+# Only recognise single-file operations with an explicit path. A title is display
+# text, and an execution request can mention any filename or tool name there.
+_FILE_TOOLS = {
+    "read": ("read", {"offset", "limit", "pages"}),
+    "read_file": ("read", {"offset", "limit"}),
+    "write": ("edit", {"content"}),
+    "write_file": ("edit", {"content"}),
+    "edit": ("edit", {"old_string", "new_string", "replace_all"}),
+}
+
+
+def allow_file_request(access: str, cwd: str, tool: ToolCallUpdate) -> bool:
+    spec = _FILE_TOOLS.get((tool.name or "").lower())
+    if not spec or access not in ("read", "read_write"):
+        return False
+    kind, fields = spec
+    if tool.kind != kind or (kind == "edit" and access != "read_write"):
+        return False
+    args = tool.raw_input
+    if not isinstance(args, dict):
+        return False
+    keys = args.keys() & {"path", "file_path"}
+    if len(keys) != 1 or args.keys() - keys - fields:
+        return False
+    paths = [args[keys.pop()], *(loc.path for loc in tool.locations or [])]
+    try:
+        root = Path(cwd).resolve(strict=True)
+        if not root.is_dir():
+            return False
+        for value in paths:
+            if not isinstance(value, str) or not value.strip() or "\x00" in value:
+                return False
+            path = Path(value)
+            if ".." in path.parts or (path.anchor and not path.is_absolute()):
+                return False
+            if os.name == "nt" and (
+                path.drive.startswith("\\\\") or ":" in value[len(path.drive) :] or path.is_reserved()
+            ):
+                return False
+            target = (root / path).resolve()
+            if root not in target.parents or target.is_dir():
+                return False
+    except (OSError, ValueError, RuntimeError):
+        return False
+    return True
 
 
 def load_agents(env: Mapping[str, str] | None = None) -> dict[str, AgentConfig]:

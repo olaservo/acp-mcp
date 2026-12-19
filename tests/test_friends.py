@@ -1,0 +1,142 @@
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from acp.schema import PermissionOption, ToolCallLocation, ToolCallUpdate
+from test_server import add_agent, call, make_broker
+
+from acp_mcp.client import Broker
+from acp_mcp.config import AgentConfig, PermissionPolicy, allow_file_request
+from acp_mcp.server import build_server
+
+
+def test_group_call(tmp_path, monkeypatch):
+    monkeypatch.setenv("ACP_MCP_TOKEN", "test-only")
+    agents = {}
+    for name, mode in zip(("goose", "claude", "codex", "fast"), ("read", "read_write", "none", "read_write")):
+        (tmp_path / name).mkdir()
+        agents[name] = AgentConfig.from_dict(
+            name,
+            {
+                "cwd": name,
+                "file_access": mode,
+                "command": [sys.executable, str(Path(__file__).with_name("phone_peer.py"))],
+            },
+        )
+
+    async def rehearse():
+        broker = Broker(agents, PermissionPolicy(default_allow=True), str(tmp_path))
+        mcp = build_server(broker, wait_s=0)
+        try:
+            async with asyncio.timeout(20):
+                await asyncio.gather(
+                    broker.warm_up(),
+                    *(call(mcp, "ask_agent", {"agent": name, "prompt": "Who is best?"}) for name in agents),
+                )
+                assert all(len(c.sessions) == 1 for c in broker.connections.values())
+                while True:
+                    tasks = (await call(mcp, "agent_status"))["tasks"]
+                    if len(tasks) == 4 and all(t.get("answer", "").endswith("_once") for t in tasks):
+                        break
+                    await asyncio.sleep(0.02)
+                for task in tasks:
+                    name = task["agent"]
+                    folders, decision = task["answer"].splitlines()
+                    process, session, private = json.loads(folders)
+                    assert private and Path(process) == Path(session) == tmp_path / name
+                    assert decision == ("allow_once" if name in {"claude", "fast"} else "reject_once")
+                assert "error" in await call(mcp, "cancel", {"session": "same"})
+                assert "error" in await call(mcp, "ask_agent", {"session": "same", "prompt": "bad"})
+                one = await call(mcp, "cancel", {"agent": "goose", "session": "same"})
+                assert one["agent"] == "goose" and one["stop_reason"] == "cancelled"
+                other = await call(mcp, "agent_status", {"agent": "claude"})
+                assert other["state"] == "running" and other["agent"] == "claude"
+                rest = await call(mcp, "cancel")
+                assert set(rest["cancelled"]) == {"claude", "codex", "fast"}
+                assert all(t["stop_reason"] == "cancelled" for t in rest["tasks"])
+        finally:
+            await broker.close()
+
+    asyncio.run(rehearse())
+
+
+def test_fails_closed(tmp_path):
+    for bad in (None, "all", "read_write"):
+        with pytest.raises(ValueError):
+            AgentConfig.from_dict("bad", {"url": "ws://x", "file_access": bad})
+    root = tmp_path / "friend"
+    root.mkdir()
+
+    def allowed(access="read_write", name="Read", kind="read", path="note.md", locations=None, **extra):
+        tool = ToolCallUpdate(
+            tool_call_id="x",
+            name=name,
+            kind=kind,
+            title="Read note.md",
+            raw_input={"path": path, **extra},
+            locations=locations,
+        )
+        return allow_file_request(access, str(root), tool)
+
+    assert allowed("read")
+    assert allowed(name="Write", kind="edit", path=str(root / "script.py"), content="print(1)")
+    assert not allowed("read", name="Write", kind="edit")
+    assert not allowed("none")
+    assert not allowed(name=None)
+    assert not allowed(kind=None)
+    assert not allowed(name="shell", kind="execute")
+    assert not allowed(kind="execute")
+    assert not allowed(command="dir")
+    assert not allowed(file_path="second")
+    assert not allowed(path="../note.md")
+    assert not allowed(path=str(tmp_path / "friend2" / "note.md"))
+    assert not allowed(locations=[ToolCallLocation(path=str(tmp_path / "other"))])
+    assert not allowed(path="")
+    assert not allowed(path=".")
+
+
+def test_link_outside_folder(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    root = tmp_path / "friend"
+    root.mkdir()
+    try:
+        (root / "link").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("directory symlinks unavailable")
+    tool = ToolCallUpdate(tool_call_id="x", name="Read", kind="read", raw_input={"path": "link/file"})
+    assert not allow_file_request("read", str(root), tool)
+
+
+def test_warm_sessions_and_explicit_agent():
+    async def check():
+        broker, _ = make_broker()
+        add_agent(broker, "other", "s2")
+        mcp = build_server(broker, wait_s=0)
+        assert "error" in await call(mcp, "agent_status")
+        await call(mcp, "ask_agent", {"prompt": "go"})
+        assert (await call(mcp, "agent_status"))["agent"] == "fake"
+        assert "error" in await call(mcp, "cancel", {"agent": "other", "session": "s1"})
+        assert (await call(mcp, "cancel"))["cancelled"] is True
+
+    asyncio.run(check())
+
+
+def test_no_permanent_file_grant(tmp_path):
+    async def check():
+        _, conn = make_broker()
+        conn.config = AgentConfig(name="fake", url="ws://x", file_access="read", cwd=str(tmp_path))
+        conn.cwd = str(tmp_path)
+        task = conn.sessions["s1"].start("go")
+        tool = ToolCallUpdate(tool_call_id="x", name="Read", kind="read", title="Read", raw_input={"path": "a"})
+        options = [PermissionOption(option_id=k, name=k, kind=k) for k in ("allow_always", "reject_once")]
+        answer = await conn.request_permission("s1", tool, options)
+        assert answer.outcome.option_id == "reject_once"
+        denied = await conn.request_permission("s1", tool, options[:1])
+        assert denied.outcome.outcome == "cancelled"
+        conn.conn.release.set()
+        await task
+
+    asyncio.run(check())

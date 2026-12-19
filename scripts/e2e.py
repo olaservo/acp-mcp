@@ -1,6 +1,6 @@
-"""End-to-end check against a running acp-mcp server (streamable HTTP) and its default agent.
+"""End-to-end check against a running acp-mcp server (streamable HTTP) and one named or default agent.
 
-    uv run python scripts/e2e.py [http://127.0.0.1:8765/mcp]
+    uv run python scripts/e2e.py [http://127.0.0.1:8765/mcp] [--agent goose]
 
 Reads the bearer token from ACP_MCP_TOKEN. Runs: a request without the token (expects 401 when one is
 set), list_agents, a short ask_agent, then a long ask_agent that returns while the agent still runs,
@@ -9,17 +9,21 @@ with agent_status polling and a cancel from a second MCP session.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import os
-import sys
 import time
 
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
-URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8765/mcp"
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("url", nargs="?", default="http://127.0.0.1:8765/mcp")
+parser.add_argument("--agent", help="Only ask, check and cancel this agent (default: first configured)")
+args = parser.parse_args()
+URL = args.url
 TOKEN = os.environ.get("ACP_MCP_TOKEN")
 HEADERS = {"Authorization": f"Bearer {TOKEN}"} if TOKEN else {}
 
@@ -56,28 +60,35 @@ async def main() -> None:
         tools = await session.list_tools()
         print("tools:", [t.name for t in tools.tools])
 
-        show("list_agents", await session.call_tool("list_agents", {}))
+        roster = parse(await session.call_tool("list_agents", {}))
+        name = args.agent or roster["default_agent"]
+        if name not in {agent["name"] for agent in roster["agents"]}:
+            raise ValueError(f"unknown agent: {name}")
+        print("testing:", name)
 
         t0 = time.monotonic()
         short = show(
             "ask_agent (short)",
             await session.call_tool(
-                "ask_agent", {"prompt": "What files are in this directory? One line.", "wait_s": 120}
+                "ask_agent", {"agent": name, "prompt": "Reply with just the word hello. No tools.", "wait_s": 120}
             ),
         )
         print(f"round trip {time.monotonic() - t0:.1f}s")
-        assert short.get("state") == "idle" and short.get("answer"), "short ask did not finish with an answer"
+        assert short.get("agent") == name and short.get("state") == "idle" and not short.get("error")
+        assert short.get("answer", "").strip().lower().strip("!.") == "hello", "unexpected reply or adapter notice"
+        target = {"agent": name, "session": short["session"]}
 
         t0 = time.monotonic()
         started = show(
             "ask_agent (long, returns early)",
             await session.call_tool(
                 "ask_agent",
-                {"prompt": "Count slowly from 1 to 3000, one number per line, no tools.", "wait_s": 3},
+                {**target, "prompt": "Count slowly from 1 to 3000, one number per line, no tools.", "wait_s": 3},
             ),
         )
         print(f"returned after {time.monotonic() - t0:.1f}s, state: {started.get('state')}")
-        assert started.get("state") == "running", "long ask should still be running"
+        if started.get("error") or started.get("state") != "running" or started.get("agent") != name:
+            raise RuntimeError("long ask did not start a new running turn on the selected agent")
 
     # A new MCP session, as the Reachy Mini conversation app opens one per tool call.
     async with (
@@ -86,17 +97,18 @@ async def main() -> None:
     ):
         await session.initialize()
         await asyncio.sleep(2)
-        status = show("agent_status (mid-turn)", await session.call_tool("agent_status", {}))
+        status = show("agent_status (mid-turn)", await session.call_tool("agent_status", target))
         print("state:", status.get("state"), "| partial answer chars:", len(status.get("answer", "")))
         assert status.get("state") == "running", "the turn did not outlive the MCP session that started it"
 
-        show("cancel", await session.call_tool("cancel", {}))
+        stopped = show("cancel", await session.call_tool("cancel", target))
+        assert stopped.get("agent") == name and stopped.get("cancelled") is True
         for _ in range(20):
-            final = parse(await session.call_tool("agent_status", {}))
+            final = parse(await session.call_tool("agent_status", target))
             if final.get("state") != "running":
                 break
             await asyncio.sleep(0.5)
-        show("agent_status (after cancel)", await session.call_tool("agent_status", {}))
+        show("agent_status (after cancel)", await session.call_tool("agent_status", target))
         print(
             "stop_reason:",
             final.get("stop_reason"),
@@ -105,7 +117,8 @@ async def main() -> None:
             "| answer chars:",
             len(final.get("answer", "")),
         )
-        assert final.get("state") == "idle", "turn did not end after cancel"
+        assert final.get("state") == "idle" and final.get("cancel_requested"), "turn did not end after cancel"
+        assert final.get("stop_reason") == "cancelled", "agent did not confirm cancellation"
 
 
 asyncio.run(main())

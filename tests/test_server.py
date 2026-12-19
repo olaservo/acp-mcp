@@ -81,3 +81,40 @@ async def _ask_returns_the_answer_when_quick():
 
 def test_ask_returns_the_answer_when_quick():
     asyncio.run(_ask_returns_the_answer_when_quick())
+
+
+def add_agent(broker, name, session_id, description=None):
+    broker.agents[name] = AgentConfig(name=name, url="ws://x", description=description)
+    connection = AgentConnection(broker.agents[name], broker.policy, cwd=".")
+    connection.conn = FakeConn()
+    connection.sessions[session_id] = AgentSession(connection, session_id)
+    broker.connections[name] = connection
+    broker.default_sessions[name] = session_id
+    return connection
+
+
+async def _several_agents_work_at_once():
+    broker, first = make_broker()
+    second = add_agent(broker, "other", "s2", "knows about boats")
+    mcp = build_server(broker, wait_s=0.05)
+
+    tools = {tool.name: tool for tool in await mcp.list_tools()}
+    assert "- other: knows about boats" in tools["ask_agent"].description
+
+    assert (await call(mcp, "ask_agent", {"prompt": "a"}))["agent"] == "fake"
+    assert (await call(mcp, "ask_agent", {"prompt": "b", "agent": "other"}))["state"] == "running"
+    await second.session_update("s2", chunk("boats"))
+
+    both = await call(mcp, "agent_status")
+    assert [task["agent"] for task in both["tasks"]] == ["fake", "other"]
+    assert (await call(mcp, "agent_status", {"agent": "other"}))["answer"] == "boats"
+    assert "error" in await call(mcp, "agent_status", {"agent": "nobody"})
+
+    one = await call(mcp, "cancel", {"agent": "other"})
+    assert one["cancelled"] is True and one["state"] == "idle" and first.sessions["s1"].state == "running"
+    rest = await call(mcp, "cancel")
+    assert rest["cancelled"] == ["fake"] and all(task["state"] == "idle" for task in rest["tasks"])
+
+
+def test_several_agents_work_at_once():
+    asyncio.run(_several_agents_work_at_once())

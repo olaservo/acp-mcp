@@ -1,0 +1,27 @@
+{
+  "goose": {
+    "command": ["goose", "acp"],
+    "env": {"GOOSE_MODE": "approve"},
+    "cwd": "goose",
+    "file_access": "read_write",
+    "description": "Look up a detail in the prepared notes in your goose folder."
+  },
+  "claude": {
+    "command": ["npx.cmd", "--offline", "@agentclientprotocol/claude-agent-acp@0.118.1"],
+    "cwd": "claude",
+    "file_access": "read_write",
+    "description": "Write a short script in the Claude folder without running it."
+  },
+  "codex": {
+    "command": ["npx.cmd", "--offline", "@agentclientprotocol/codex-acp@2.16.1"],
+    "cwd": "codex",
+    "file_access": "read_write",
+    "description": "Review a code sample in the Codex folder and suggest a fix."
+  },
+  "fast": {
+    "command": ["fast-agent", "acp", "--model", "hf.zai-org/GLM-5.3-Flash:baseten?reasoning=low"],
+    "cwd": "fast",
+    "file_access": "read_write",
+    "description": "Give a second opinion using GLM, or suggest a short punchline."
+  }
+}

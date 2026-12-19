@@ -8,9 +8,9 @@ Built for the Reachy Mini conversation app's Tools page (remote Streamable-HTTP 
 
 | Tool | What it does |
 |---|---|
-| `ask_agent(prompt, agent=None, session=None, new_session=False, wait_s=None)` | Sends one `session/prompt` and waits up to `wait_s` seconds (default 20, `ACP_MCP_WAIT_S`). If the turn ends in that time, `state` is `idle` and `answer` holds the result. Otherwise `state` is `running` and the turn carries on in the server. Reuses the agent's default session unless `session` or `new_session` says otherwise. `agent` defaults to the first one configured. |
-| `agent_status(session=None)` | The current or last turn of a session, in the same shape as an `ask_agent` result: `state` (`idle`/`running`/`closed`), `answer` so far, `stop_reason`, `tool_calls`, `permissions`, `last_activity`, `elapsed_s`. With no `session`, the one used most recently. |
-| `cancel(session=None)` | Sends `session/cancel`. The turn ends with the partial output kept and `cancel_requested: true`. |
+| `ask_agent(prompt, agent=None, session=None, new_session=False, wait_s=None)` | Sends one `session/prompt` and waits up to `wait_s` seconds (default 20, `ACP_MCP_WAIT_S`). If the turn ends in that time, `state` is `idle` and `answer` holds the result. Otherwise `state` is `running` and the turn carries on in the server. Reuses the agent's default session unless `session` or `new_session` says otherwise. `agent` defaults to the first one configured. With more than one agent configured, the tool description lists them with their `description`, and each can work on its own task at the same time. |
+| `agent_status(agent=None, session=None)` | The current or last turn, in the same shape as an `ask_agent` result: `state` (`idle`/`running`/`closed`), `answer` so far, `stop_reason`, `tool_calls`, `permissions`, `last_activity`, `elapsed_s`. With `agent`, that agent's session. With neither, every agent's: one result when a single agent has been asked, otherwise a `tasks` list. |
+| `cancel(agent=None, session=None)` | Sends `session/cancel` and waits up to 3 s for the turn to end. The partial output is kept, with `cancel_requested: true`. With no argument it stops every agent that is working. |
 | `list_agents()` | Configured agents, open sessions, permission policy. |
 
 The default wait is 20 s because the Reachy Mini conversation app gives a remote tool call 30 s (`tool_spaces.py`, `tool_timeout_s`, v1.3.1). The app runs every tool call in the background, so the voice keeps talking during the wait.
@@ -40,17 +40,48 @@ In the Reachy Mini conversation app, add the server on the Tools page with the t
 | Variable | Meaning |
 |---|---|
 | `ACP_MCP_TOKEN` | Bearer token for incoming MCP requests. See Sign-in. |
-| `ACP_MCP_AGENTS` | JSON, `name -> {"url": "ws://…/acp", "token_env": "…"}` or `{"command": ["goose", "acp"]}`. The first entry is the default agent. Default: goose over WebSocket on 3284, token from `GOOSE_SERVER__SECRET_KEY`. |
+| `ACP_MCP_AGENTS` | JSON, `name -> {"url": "ws://…/acp", "token_env": "…"}` or `{"command": ["goose", "acp"], "cwd": "…", "env": {…}}`. Either form takes a `description`, which tells the calling model what the agent is for. The first entry is the default agent. Default: goose over WebSocket on 3284, token from `GOOSE_SERVER__SECRET_KEY`. |
 | `ACP_MCP_AGENTS_FILE` | Path to the same JSON. |
 | `ACP_MCP_PERMISSION_DEFAULT` | `deny` (default) or `allow` — what `session/request_permission` gets when no rule matches. |
 | `ACP_MCP_ALLOW_TOOLS` / `ACP_MCP_DENY_TOOLS` | Comma-separated substrings matched against the tool title. Deny wins. |
 | `ACP_MCP_CWD` | `cwd` handed to `session/new`. Default: the server's working directory. |
+| `ACP_MCP_WARM_UP` | `0` to connect to an agent only when it is first asked. By default every agent is connected, and its session opened, when the server starts. On 2026-12-18 a first ask to three cold agents took 45 s, and the Reachy Mini conversation app gives a tool call 30 s. |
 | `ACP_MCP_WAIT_S` | How long `ask_agent` waits before returning a running turn. Default 20. |
 | `ACP_MCP_HOST`, `ACP_MCP_PORT`, `ACP_MCP_TRANSPORT`, `ACP_MCP_LOG_LEVEL` | Server settings. |
 
 The client declares no filesystem or terminal capability, so the agent does its own file and shell work.
 
+An agent started from a `command` inherits the server environment plus its own `env`, excluding `ACP_MCP_*` variables, so it finds the owner's sign-in and settings. Its stderr goes to this server's log, prefixed with the agent's name. On Windows, name the script itself for an npm-installed agent, for example `["npx.cmd", "-y", "@agentclientprotocol/claude-agent-acp"]`.
+
 Speaks ACP v1 through `agent-client-protocol` 1.1.0. goose 1.64.0 answers `initialize` with version 1 whatever is offered, and the SDK's v2 Preview support is under `acp.experimental`.
+
+## Phone a friend
+
+[The Windows example](friends.example.json) configures goose, Claude Code, Codex and fast-agent over stdio. Use a separate empty folder for each friend. Point the goose command at the intended binary, check the adapter versions are available in the local npm cache, and configure each agent's own permissions and sign-in before running. The sample uses the same machine for the bridge and the agents. Starting the bridge warms all four agents. Prompts can incur provider charges.
+
+```powershell
+$env:ACP_MCP_AGENTS_FILE = (Resolve-Path .\friends.example.json).Path
+$env:ACP_MCP_CWD = Join-Path $HOME "reachy-friends"
+foreach ($name in "goose", "claude", "codex", "fast") {
+    New-Item -ItemType Directory -Force -Path (Join-Path $env:ACP_MCP_CWD $name) | Out-Null
+}
+uv run --no-sync acp-mcp --host 127.0.0.1 --port 8770
+```
+
+Leave `ACP_MCP_AGENTS` unset when using the file. This starts a local rehearsal. In a second terminal with the same token if set, run `uv run --no-sync python scripts/e2e.py http://127.0.0.1:8770/mcp --agent goose`. Repeat for each name. It expects a one-word reply, then starts a longer turn, checks it from another MCP connection and cancels only that agent and session. If the agent finishes before cancellation the check fails. Use `uv run --no-sync pytest tests/test_friends.py` for a scripted group call without real models.
+
+Each agent's `cwd` sets the ACP session folder and, for stdio, the process folder. Relative paths resolve under `ACP_MCP_CWD`. With a WebSocket agent the same absolute path must refer to the same files on both ends for file approvals. When several agents use the same session ID, pass the agent name too. Starting over with `new_session` makes the fresh session that agent's default.
+
+| Agent setting | Response to ACP permission requests |
+| --- | --- |
+| No `file_access` field | The global title rules apply. |
+| `"none"` | Decline every request. |
+| `"read"` | Allow one read inside the agent's explicit folder. |
+| `"read_write"` | Also allow a single-file write or edit inside that folder. |
+
+The file modes require an existing folder, a recognised tool name (`Read`, `read_file`, `Write`, `write_file` or `Edit`), corresponding ACP kind (`read` or `edit`), and one `path` or `file_path` in the input. All reported locations must stay inside the folder. The bridge grants only `allow_once`. Global deny rules still apply. Shell requests, missing fields and unfamiliar input shapes get no approval. Inspect actual adapter requests before relying on file operations.
+
+**These checks cover only requests sent to the bridge.** A working directory provides no OS isolation. Agents may run tools without asking, inherit credentials or access files directly. Use their own sandbox and approval controls, restrict access to trusted clients and keep sensitive material out of the demo folders.
 
 ## Observed with goose 1.64.0 (2026-12-17)
 
