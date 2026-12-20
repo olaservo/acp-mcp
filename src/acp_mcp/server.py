@@ -276,4 +276,6 @@ def main(argv: list[str] | None = None) -> None:
         log.warning("ACP_MCP_TOKEN is not set: no sign-in, loopback only")
     if args.watch:
         app = Watch(app, broker)
+        # The page asks several times a second.
+        logging.getLogger("uvicorn.access").addFilter(lambda record: "/watch/state" not in record.getMessage())
     uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level.lower())
