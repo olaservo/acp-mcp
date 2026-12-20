@@ -88,13 +88,13 @@ let agents = [], turn = '', said = null, wasBusy = false
 
 // The largest size that fits. Text that is still too long shows its end.
 function fit(el, max, min) {
-  const key = el.textContent.length + '/' + el.clientHeight + '/' + el.clientWidth + '/' + innerHeight
-  if (el.dataset.fit === key || !el.clientHeight) return
+  const key = () => [el.textContent.length, el.clientHeight, el.clientWidth, innerHeight, max].join('/')
+  if (el.dataset.fit === key() || !el.clientHeight) return
   let size = max
   do el.style.fontSize = size + 'vh'
   while (el.scrollHeight > el.clientHeight + 1 && (size -= 0.4) >= min)
   el.scrollTop = el.scrollHeight
-  el.dataset.fit = key
+  el.dataset.fit = key()
 }
 
 function panel(agent, index) {
@@ -164,7 +164,7 @@ function draw() {
       caption.replaceChildren(who, text.slice(who.textContent.length))
     }
   } else set(caption, n || !ready.length ? '' : 'Friends to call: ' + ready.map(a => a.title).join(', '))
-  caption.scrollTop = caption.scrollHeight
+  fit(caption, [8, 6.2, 5.6][n] || 5, 3.8)
 }
 
 async function poll() {
