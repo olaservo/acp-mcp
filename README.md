@@ -74,10 +74,12 @@ Each agent's `cwd` sets the ACP session folder and, for stdio, the process folde
 
 | Agent setting | Response to ACP permission requests |
 | --- | --- |
-| No `file_access` field | The global title rules apply. |
+| Neither `file_access` nor `allow_tools` | The global title rules apply. |
 | `"none"` | Decline every request. |
 | `"read"` | Allow one read inside the agent's explicit folder. |
 | `"read_write"` | Also allow a single-file write or edit inside that folder. |
+
+`allow_tools` is a list of tool titles, such as `["orchid/play", "notes/read_note"]`. A request whose whole title is on the list is allowed once, in addition to what `file_access` allows, and everything else is declined. fast-agent titles an MCP tool `server/tool`. Agents that put arguments in the title will not match.
 
 The file modes require an existing folder, a recognised tool name (`Read`, `read_file`, `Write`, `write_file` or `Edit`), corresponding ACP kind (`read` or `edit`), and one `path` or `file_path` in the input. All reported locations must stay inside the folder. The bridge grants only `allow_once`. Global deny rules still apply. Shell requests, missing fields and unfamiliar input shapes get no approval. Inspect actual adapter requests before relying on file operations.
 

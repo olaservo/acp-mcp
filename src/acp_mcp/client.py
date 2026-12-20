@@ -338,7 +338,8 @@ class AgentConnection:
     ) -> RequestPermissionResponse:
         title = tool_call.title or tool_call.tool_call_id
         access = self.config.file_access
-        if access is None:
+        listed = self.config.allow_tools
+        if access is None and listed is None:
             allow = self.policy.decide(title)
             wanted = ("allow_once", "allow_always") if allow else ("reject_once", "reject_always")
         else:
@@ -346,7 +347,7 @@ class AgentConnection:
                 session_id in self.sessions
                 and self.sessions[session_id].current is not None
                 and not any(part in title.lower() for part in self.policy.deny)
-                and allow_file_request(access, self.cwd, tool_call)
+                and (title in (listed or ()) or allow_file_request(access or "none", self.cwd, tool_call))
             )
             wanted = ("allow_once", "reject_once") if allow else ("reject_once",)
         chosen = next((o for k in wanted for o in options if o.kind == k), None)

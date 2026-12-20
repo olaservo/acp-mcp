@@ -64,6 +64,8 @@ def build_server(
             f"With no `agent`, {broker.default_agent} gets the task. Several agents can work at the same time, "
             "each on its own task, so you can ask more than one."
         )
+    elif (only := next(iter(broker.agents.values()))).description:
+        ask_description += f"\n\nThe agent is {only.name}: {only.description}"
 
     @mcp.tool(description=ask_description)
     async def ask_agent(

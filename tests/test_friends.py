@@ -140,3 +140,40 @@ def test_no_permanent_file_grant(tmp_path):
         await task
 
     asyncio.run(check())
+
+
+def test_allow_tools_matches_whole_titles():
+    async def check():
+        _, conn = make_broker()
+        conn.config = AgentConfig.from_dict("fake", {"url": "ws://x", "allow_tools": ["orchid/play"]})
+        conn.policy = PermissionPolicy(default_allow=True)
+        task = conn.sessions["s1"].start("go")
+        options = [PermissionOption(option_id=k, name=k, kind=k) for k in ("allow_always", "allow_once", "reject_once")]
+
+        async def ask(title, session="s1"):
+            tool = ToolCallUpdate(tool_call_id="x", title=title)
+            return (await conn.request_permission(session, tool, options)).outcome.option_id
+
+        assert await ask("orchid/play") == "allow_once"
+        for title in ("orchid/play_all", "shell orchid/play", "orchid/set_sound", "notes/read_note"):
+            assert await ask(title) == "reject_once"
+        assert await ask("orchid/play", "unknown") == "reject_once"
+        conn.policy = PermissionPolicy(deny=("orchid",))
+        assert await ask("orchid/play") == "reject_once"
+        conn.conn.release.set()
+        await task
+
+    asyncio.run(check())
+    for bad in (None, "orchid/play", [1], [""]):
+        with pytest.raises(ValueError):
+            AgentConfig.from_dict("bad", {"url": "ws://x", "allow_tools": bad})
+
+
+def test_a_lone_agent_is_described():
+    async def check():
+        broker, _ = make_broker()
+        broker.agents["fake"] = AgentConfig(name="fake", url="ws://x", description="knows songs")
+        tools = {t.name: t for t in await build_server(broker).list_tools()}
+        assert "fake: knows songs" in tools["ask_agent"].description
+
+    asyncio.run(check())

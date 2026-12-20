@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from acp.schema import ToolCallUpdate
@@ -40,6 +40,7 @@ class AgentConfig:
     env: Mapping[str, str] | None = None
     description: str | None = None
     file_access: str | None = None
+    allow_tools: tuple[str, ...] | None = None
 
     @classmethod
     def from_dict(cls, name: str, data: Mapping) -> AgentConfig:
@@ -59,6 +60,11 @@ class AgentConfig:
             description=data.get("description"),
             file_access=data.get("file_access"),
         )
+        if "allow_tools" in data:
+            tools = data["allow_tools"]
+            if not isinstance(tools, list) or not all(isinstance(t, str) and t.strip() for t in tools):
+                raise ValueError(f"agent {name!r}: allow_tools must be a list of tool titles")
+            cfg = replace(cfg, allow_tools=tuple(tools))
         if cfg.cwd is not None and not (isinstance(cfg.cwd, str) and cfg.cwd.strip()):
             raise ValueError(f"agent {name!r}: cwd must be a non-empty path")
         if "file_access" in data:
@@ -82,6 +88,7 @@ class AgentConfig:
             "name": self.name,
             "description": self.description,
             "file_access": self.file_access,
+            "allow_tools": None if self.allow_tools is None else list(self.allow_tools),
             "transport": "websocket" if self.url else "stdio",
             "target": self.url or " ".join(self.command or ()),
             "authenticated": self.resolve_token() is not None,
