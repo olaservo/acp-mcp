@@ -179,7 +179,7 @@ function draw() {
       who.textContent = text.slice(0, text.indexOf(':') + 1)
       caption.replaceChildren(who, text.slice(who.textContent.length))
     }
-  } else set(caption, n || !ready.length ? '' : 'Friends to call:\n' + ready.map(a => a.title + (runs(a) ? ' (' + runs(a) + ')' : '')).join('\n'))
+  } else set(caption, n || !ready.length ? '' : 'Friends to call over ACP:\n' + ready.map(a => a.title + (runs(a) ? ' (' + runs(a) + ')' : '')).join('\n'))
   fit(caption, [8, 6.2, 5.6][n] || 5, 3.8)
 }
 
