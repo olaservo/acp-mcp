@@ -51,7 +51,7 @@
   [data-n="0"] #desk { transform: translate(6px,22px) scale(.94); }
   [data-n="0"] #talk, #directory { grid-column: 2; margin: 0 4.5vh 0 3vh; }
   [data-n="0"] #speaker { display: flex; align-items: center; gap: 2.5vh; margin-bottom: 2.8vh; }
-  h1, h2 { font: 950 9vh/1.1 var(--heavy); letter-spacing: -.05em; }
+  h1, h2 { font: 900 9vh/1.1 var(--heavy); letter-spacing: -.015em; word-spacing: .04em; }
   [data-n="0"] h1 { font-size: 12vh; }
   #doing, .state { font-size: 4vh; font-weight: 850; white-space: nowrap; }
   [data-n="0"] #doing, .state {
@@ -69,7 +69,7 @@
   }
   #mode span, #servers span { margin-right: 1vh; }
   [data-n="0"] :is(#mode, #servers) span { color: #286368; }
-  #mode strong, #servers strong { font-size: 5.45vh; letter-spacing: -.035em; }
+  #mode strong, #servers strong { font-size: 5.45vh; font-weight: 800; letter-spacing: -.01em; }
   .rule { display: flex; align-items: center; gap: 2vh; }
   .rule::before, .rule::after { content: ""; border-block: .32vh solid var(--ink); height: .5vh; flex: 1; }
   .rule::before { flex: 0 0 4vh; }
@@ -141,12 +141,12 @@
   }
   h1, h2, .runs { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   h2 { font-size: 8.4vh; }
-  .runs { font-size: 5vh; grid-column: 1 / -1; letter-spacing: -.025em; }
+  .runs { font-size: 5vh; grid-column: 1 / -1; letter-spacing: -.01em; }
   .state { font-size: 4.3vh; font-variant-numeric: tabular-nums; }
   :is(.working,.ringing,.stopping) .state, [data-n="0"] #caller:not(.ready) #doing { background: var(--gold); }
   :is(.working,.ringing,.stopping,.stopped,.error) .state::before, [data-n="0"] #caller:not(.ready) #doing::before { background: #e64625; }
   :is(.stopped,.error) .state { background: #ffbda7; }
-  .asked { flex: none; font-size: var(--size); letter-spacing: -.025em; overflow-wrap: anywhere; }
+  .asked { flex: none; font-size: var(--size); letter-spacing: -.01em; overflow-wrap: anywhere; }
   .asked b { display: block; color: #266168; margin-bottom: .5vh; }
   .asked span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
   .steps { list-style: none; padding: 0; display: flex; flex-direction: column; justify-content: end; overflow: hidden; font-size: 5.3vh; }
@@ -159,7 +159,7 @@
   .answer {
     flex: 1 1 0; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap;
     background: #fffefa; border: var(--line); border-radius: .4vh 2.3vh 2.3vh;
-    padding: 1.3vh 1.8vh; letter-spacing: -.025em; line-height: 1.12; font-weight: 750;
+    padding: 1.3vh 1.8vh; letter-spacing: -.01em; line-height: 1.12; font-weight: 750;
   }
   .answered .steps li:not(:last-child), .many .steps li:not(:last-child), .many.answered .asked, .many.answered .steps { display: none; }
   .many { --pad: 2vh; --size: 5.1vh; gap: 1.2vh; padding-bottom: 1.5vh; }
@@ -243,10 +243,11 @@
     <defs>
       <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#943803" opacity=".32"/></pattern>
       <path id="spark" d="M0 -26 Q1 -2 17 0 Q1 2 0 26 Q-2 2 -17 0 Q-2 -2 0 -26"/>
-      <g id="aerial" stroke="#142634" stroke-linejoin="round" stroke-linecap="round" fill="none">
-        <path d="M0 0 V-16 L6 -20 -6 -24 6 -28 -6 -32 6 -36 -6 -40 0 -44 V-79" stroke-width="6"/>
-        <path d="M0 0 V-16 L6 -20 -6 -24 6 -28 -6 -32 6 -36 -6 -40 0 -44 V-79" stroke="#fff5d9" stroke-width="2.4"/>
-        <rect x="-4" y="-89" width="8" height="24" rx="4" fill="#ffecca" stroke-width="3"/>
+      <g id="aerial" stroke="#fff5d9" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round" fill="none">
+        <path id="spring" d="M0 0 V-16 L6 -20 -6 -24 6 -28 -6 -32 6 -36 -6 -40 0 -44 V-79"/>
+        <use href="#spring" stroke="#090e15" stroke-width="4"/>
+        <rect x="-5.5" y="-91" width="11" height="28" rx="5.5" fill="#090e15" stroke-width="1.6"/>
+        <path d="M-2 -83 V-71" stroke="#414a54" stroke-width="2"/>
       </g>
       <g id="eye">
         <ellipse rx="37" ry="41" fill="#486570" stroke-width="4"/>
@@ -267,7 +268,7 @@
       <g fill="#fff4cd">
         <use href="#spark" transform="translate(40 112) rotate(12)"/>
         <use href="#spark" transform="translate(344 48) scale(.75)"/>
-        <use href="#spark" transform="translate(61 65) scale(.38)"/>
+        <use href="#spark" transform="translate(101 45) scale(.42)"/>
         <use href="#spark" transform="translate(387 82) rotate(12) scale(.45)"/>
       </g>
       <use href="#spark" fill="#ffba39" transform="translate(443 63) rotate(-10) scale(1.1)"/>
@@ -504,7 +505,7 @@ function draw() {
     for (const li of list.children) fitLine(li, .86)
     const answer = el.querySelector('.answer')
     set(answer, reply)
-    fit(answer, n > 2 ? 7 : n > 1 ? 8 : 11, n > 2 ? 4.1 : 4.6)
+    fit(answer, n > 2 ? 7 : n > 1 ? 8 : 11, n > 2 ? 4.4 : 5)
   }
 }
 
