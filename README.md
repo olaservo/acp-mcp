@@ -90,7 +90,7 @@ The file modes require an existing folder, a recognised tool name (`Read`, `read
 
 ## Watch the calls
 
-`http://127.0.0.1:<port>/watch` shows who is calling and a panel for each agent on the call: what it was asked, the tools it uses and its answer as it arrives. The text is large, for a small screen. Up to four agents fit. The page is off unless `ACP_MCP_WATCH=1` is set. It has no sign-in, and only a browser on the same machine can open it, using `127.0.0.1` or `localhost`. From another machine, use an SSH tunnel.
+`http://127.0.0.1:<port>/watch` shows who is calling and a panel for each agent on the call: the program and model behind it, what it was asked, the tools it uses and its answer as it arrives. The text is large, for a small screen. Up to four agents fit. The page is off unless `ACP_MCP_WATCH=1` is set. It has no sign-in, and only a browser on the same machine can open it, using `127.0.0.1` or `localhost`. From another machine, use an SSH tunnel.
 
 | In the page address | |
 |---|---|
@@ -98,7 +98,7 @@ The file modes require an existing folder, a recognised tool name (`Read`, `read
 | `app=ws://<robot>:7860/rpc` | Also show what the Reachy Mini conversation app hears and says. The page only listens to it. |
 | `linger=25` | Seconds the panels stay after the last agent has finished. |
 
-An agent's optional `display` sets how its panel looks: `{"title": "Music teacher", "color": "#7a2fb5", "tools": {"notes/read_note": "Reading a note"}}`. `tools` gives tool titles plainer names.
+An agent's optional `display` sets how its panel looks: `{"title": "Music teacher", "color": "#7a2fb5", "tools": {"notes/read_note": "Reading a note"}}`. `tools` gives tool titles plainer names. Each panel also names the agent program and its model. The program is the name it gives when it connects. The model is the one the session reports, or else the `--model` in the agent's `command`, or else `model` in `display`. fast-agent 0.10.86 does not report its model.
 
 `uv run python scripts/watch_demo.py` plays made-up calls on the page, with no agents.
 

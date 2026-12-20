@@ -16,10 +16,10 @@ from acp_mcp.watch import Watch
 
 PORT = 8771
 FRIENDS = {
-    "music-teacher": ("Music teacher", "#7a2fb5"),
-    "librarian": ("Librarian", "#0b6e4f"),
-    "coder": ("Coder", "#b3430b"),
-    "joker": ("Joke writer", "#1c56b8"),
+    "music-teacher": ("Music teacher", "#7a2fb5", "fast-agent-acp", "DeepSeek V4.1 Flash 1214"),
+    "librarian": ("Librarian", "#0b6e4f", "goose", "GLM 5.3 Flash"),
+    "coder": ("Coder", "#b3430b", "@agentclientprotocol/claude-agent-acp", "Opus 5.5"),
+    "joker": ("Joke writer", "#1c56b8", "@agentclientprotocol/codex-acp", "GPT-6 Luna"),
 }
 CALLS = {
     "music-teacher": (
@@ -62,13 +62,17 @@ async def play(broker: Broker, name: str, ring_s: float, pace: float) -> None:
 
 async def main() -> None:
     broker = Broker(
-        {n: AgentConfig(name=n, url="ws://demo", display={"title": t, "color": c}) for n, (t, c) in FRIENDS.items()},
+        {
+            n: AgentConfig(name=n, url="ws://demo", display={"title": t, "color": c, "model": m})
+            for n, (t, c, _, m) in FRIENDS.items()
+        },
         PermissionPolicy(),
         ".",
     )
     for name in FRIENDS:
         connection = broker.connection(name)
         connection.conn = object()
+        connection.agent_info = {"name": FRIENDS[name][2]}
         connection.sessions["demo"] = AgentSession(connection, "demo")
     pages = set()
 

@@ -36,6 +36,17 @@ MAX_EVENTS = 200
 STDIO_LINE_LIMIT = 16 * 1024 * 1024
 
 
+def reported_model(config_options: Any) -> str | None:
+    """The name of the model a session says it uses, if its agent lists one among its settings."""
+    for option in config_options or ():
+        if getattr(option, "category", None) != "model" and getattr(option, "id", None) != "model":
+            continue
+        current = getattr(option, "current_value", None)
+        choices = [c for o in getattr(option, "options", None) or () for c in getattr(o, "options", None) or [o]]
+        return next((c.name for c in choices if getattr(c, "value", None) == current), None) or current or None
+    return None
+
+
 class AgentBusy(Exception):
     pass
 
@@ -146,6 +157,7 @@ class AgentSession:
         self.current: Turn | None = None
         self.history: list[Turn] = []
         self.closed = False
+        self.model: str | None = None
         self._task: asyncio.Task[Turn] | None = None
 
     @property
@@ -216,6 +228,8 @@ class AgentSession:
         return True
 
     def on_update(self, update: Any) -> None:
+        if (options := getattr(update, "config_options", None)) is not None:
+            self.model = reported_model(options) or self.model
         if self.current is not None:
             self.current.apply(update)
         else:
@@ -294,6 +308,7 @@ class AgentConnection:
         conn = await self.ensure_connected()
         response = await conn.new_session(cwd=self.cwd)
         session = AgentSession(self, response.session_id)
+        session.model = reported_model(response.config_options)
         self.sessions[session.session_id] = session
         log.info("new session %s on %s", session.session_id, self.config.name)
         return session

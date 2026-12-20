@@ -79,8 +79,8 @@ class AgentConfig:
             cfg = replace(cfg, first_ask=hook)
         if "display" in data:
             show = data["display"]
-            if not isinstance(show, dict) or show.keys() - {"title", "color", "tools"}:
-                raise ValueError(f"agent {name!r}: display takes title, color and tools")
+            if not isinstance(show, dict) or show.keys() - {"title", "color", "tools", "model"}:
+                raise ValueError(f"agent {name!r}: display takes title, color, tools and model")
             if not isinstance(show.get("tools", {}), dict):
                 raise ValueError(f"agent {name!r}: display tools must map a tool title to a label")
             cfg = replace(cfg, display=show)

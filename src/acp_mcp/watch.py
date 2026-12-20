@@ -9,6 +9,7 @@ from typing import Any
 
 from .auth import LOOPBACK_HOSTS
 from .client import AgentSession, Broker, Turn
+from .config import AgentConfig
 
 PAGE = Path(__file__).with_name("watch.html")
 MAX_DETAIL = 70
@@ -23,6 +24,24 @@ def detail(raw_input: Any) -> str:
         path = PurePosixPath(text)
         text = path.parent.name if path.name == "SKILL.md" else path.stem
     return text if len(text) <= MAX_DETAIL else text[: MAX_DETAIL - 1] + "…"
+
+
+def harness(info: dict | None) -> str | None:
+    """The agent program's own name, without package details: "@scope/codex-acp" is "codex"."""
+    name = (info or {}).get("name")
+    return name.split("/")[-1].removesuffix("-acp") if name else None
+
+
+def model(config: AgentConfig, session: AgentSession | None) -> str | None:
+    """What the session reports, or the --model in the agent's command, or the one in its display settings."""
+    if session is not None and session.model:
+        return session.model
+    command = list(config.command or ())
+    for i, part in enumerate(command):
+        value = command[i + 1] if part == "--model" and i + 1 < len(command) else part.partition("--model=")[2]
+        if value:
+            return value.split("?")[0].split("/")[-1].split(":")[0].replace("-", " ")
+    return (config.display or {}).get("model")
 
 
 def describe_turn(turn: Turn, labels: dict[str, str]) -> dict:
@@ -68,12 +87,16 @@ def snapshot(broker: Broker) -> dict:
         sessions: list[AgentSession] = list(connection.sessions.values()) if connection else []
         turns = [t for s in sessions if (t := s.current or (s.history[-1] if s.history else None))]
         turn = max(turns, key=lambda t: (t.finished is None, t.started), default=None)
+        # A session with no turn yet still knows its model.
+        session = next((s for s in sessions if turn and turn in (s.current, *s.history[-1:])), (sessions or [None])[-1])
         display = config.display or {}
         agents.append(
             {
                 "name": name,
                 "title": display.get("title") or name.replace("-", " ").replace("_", " ").capitalize(),
                 "color": display.get("color"),
+                "harness": harness(connection.agent_info) if connection else None,
+                "model": model(config, session),
                 "connected": bool(connection and connection.conn),
                 "turn": describe_turn(turn, display.get("tools") or {}) if turn else None,
             }

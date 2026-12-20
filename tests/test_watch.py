@@ -2,15 +2,16 @@ import asyncio
 
 import httpx
 import pytest
-from acp.schema import ToolCallProgress, ToolCallStart
+from acp.schema import ConfigOptionUpdate, SessionConfigOptionSelect, ToolCallProgress, ToolCallStart
 from starlette.applications import Starlette
 from test_client import chunk
 from test_server import TOKEN, call, make_broker
 
 from acp_mcp.auth import BearerAuth
+from acp_mcp.client import reported_model
 from acp_mcp.config import AgentConfig
 from acp_mcp.server import build_server
-from acp_mcp.watch import Watch, detail, snapshot
+from acp_mcp.watch import Watch, detail, harness, model, snapshot
 
 
 def test_only_this_machine():
@@ -102,3 +103,36 @@ def test_display_settings():
     for bad in ("Teacher", {"name": "Teacher"}, {"tools": ["a"]}):
         with pytest.raises(ValueError):
             AgentConfig.from_dict("bad", {"url": "ws://x", "display": bad})
+
+
+def test_harness_and_model():
+    assert harness({"name": "fast-agent-acp"}) == "fast-agent"
+    assert harness({"name": "@agentclientprotocol/codex-acp"}) == "codex"
+    assert harness({"name": None}) is harness(None) is None
+
+    def agent(*command, **display):
+        return AgentConfig.from_dict("a", {"command": ["fast-agent", "acp", *command], "display": display})
+
+    name = "hf.deepseek-ai/DeepSeek-V4.1-Flash-1214:crusoe?reasoning=low"
+    assert model(agent("--model", name), None) == "DeepSeek V4.1 Flash 1214"
+    assert model(agent(f"--model={name}", model="Old"), None) == "DeepSeek V4.1 Flash 1214"
+    assert model(agent("--model"), None) is model(agent(), None) is None
+    assert model(agent(model="Mine"), None) == "Mine"
+
+    def options(current):
+        choices = [{"value": "opus", "name": "Opus 5.5"}, {"value": "haiku", "name": "Haiku 5.5"}]
+        pick = {"type": "select", "id": "m", "name": "Model", "category": "model", "options": choices}
+        mode = {**pick, "id": "mode", "category": "mode", "currentValue": "haiku"}
+        return [SessionConfigOptionSelect.model_validate(o) for o in (mode, {**pick, "currentValue": current})]
+
+    async def check():
+        broker, connection = make_broker()
+        session = connection.sessions["s1"]
+        session.model = reported_model(options("opus"))
+        assert snapshot(broker)["agents"][0]["model"] == "Opus 5.5"
+        update = ConfigOptionUpdate(session_update="config_option_update", config_options=options("haiku"))
+        await connection.session_update("s1", update)
+        assert snapshot(broker)["agents"][0]["model"] == "Haiku 5.5"
+
+    asyncio.run(check())
+    assert reported_model(None) is reported_model(options("haiku")[:1]) is None
