@@ -95,7 +95,7 @@ The file modes require an existing folder, a recognised tool name (`Read`, `read
 | In the page address | |
 |---|---|
 | `caller=Reachy` | Name of the caller. |
-| `app=ws://<robot>:7860/rpc` | Also show what the Reachy Mini conversation app hears and says. The page only listens to it. |
+| `app=ws://<robot>:7860/rpc` | Also show what the Reachy Mini conversation app hears and says, its personality, and the MCP servers that personality has tools from. The servers are the ones set up, which may not all be running. The page only reads. |
 | `linger=25` | Seconds the panels stay after the last agent has finished. |
 
 An agent's optional `display` sets how its panel looks: `{"title": "Music teacher", "color": "#7a2fb5", "tools": {"notes/read_note": "Reading a note"}}`. `tools` gives tool titles plainer names. Each panel also names the agent program and its model. The program is the name it gives when it connects. The model is the one the session reports, or else the `--model` in the agent's `command`, or else `model` in `display`. fast-agent 0.10.86 does not report its model.

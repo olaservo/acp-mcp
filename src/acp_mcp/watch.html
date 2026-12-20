@@ -17,7 +17,7 @@
   section { min-width: 0; min-height: 0; overflow: hidden; border-radius: 2vh; padding: 2vh 2.5vh; display: flex; flex-direction: column; gap: 1.2vh; }
   #caller { background: #20242c; align-items: center; justify-content: center; text-align: center; }
   #caller svg { height: 34vh; flex: none; }
-  body[data-n="0"] #caller svg { height: 44vh; }
+  body[data-n="0"] #caller svg { height: 33vh; }
   body[data-n="3"] #caller svg, body[data-n="4"] #caller svg { height: 19vh; }
   #words { min-width: 0; width: 100%; }
   #doing { font-size: 7.5vh; color: #ffd84d; }
@@ -26,6 +26,10 @@
   body[data-n="0"] #doing { font-size: 10vh; } body[data-n="0"] #caption { font-size: 8vh; }
   body[data-n="2"] #doing { font-size: 6.5vh; } body[data-n="2"] #caption { font-size: 5.6vh; }
   #caption b { color: #9fd0ff; }
+  #mode, #servers { font-size: 5.6vh; font-weight: 600; color: #9fe6b8; }
+  #servers { display: none; } body[data-n="0"] #servers { display: block; }
+  body[data-n="1"] #mode { font-size: 4.6vh; } body[data-n="2"] #mode { font-size: 4.2vh; }
+  body[data-n="3"] #mode, body[data-n="4"] #mode, #mode:empty, #servers:empty { display: none !important; }
 
   .friend { background: var(--c); color: #fff; animation: slide .45s ease-out; }
   @keyframes slide { from { transform: translateX(100%); } }
@@ -71,12 +75,12 @@
     <rect x="70" y="140" width="60" height="26" rx="10" fill="#fff"/>
     <g id="phone" transform="rotate(12 176 95)"><rect x="166" y="52" width="17" height="88" rx="8" fill="#e0322c"/><rect x="152" y="48" width="30" height="26" rx="8" fill="#e0322c"/><rect x="152" y="118" width="30" height="26" rx="8" fill="#e0322c"/></g>
   </svg>
-  <div id="words"><div id="doing"></div><div id="caption"></div></div>
+  <div id="words"><div id="doing"></div><div id="mode"></div><div id="servers"></div><div id="caption"></div></div>
 </section>
 
 <script>
 // ?caller=Reachy      who is calling
-// ?app=ws://…/rpc     the Reachy Mini conversation app, for what is being said (it is only listened to)
+// ?app=ws://…/rpc     the Reachy Mini conversation app, for what is being said, its personality and its tools
 // ?linger=25          seconds the friends stay on screen after the last one has finished
 const query = new URLSearchParams(location.search)
 const caller = query.get('caller') || 'Reachy'
@@ -87,7 +91,7 @@ const $ = id => document.getElementById(id)
 const set = (el, text) => { if (el.textContent !== text) el.textContent = text }
 const panels = new Map()
 const onScreen = new Set()
-let agents = [], turn = '', said = null, wasBusy = false
+let agents = [], turn = '', said = null, wasBusy = false, personality = '', servers = []
 
 // The largest size that fits. Text that is still too long shows its end.
 function fit(el, max, min) {
@@ -171,6 +175,8 @@ function draw() {
   $('caller').className = (busy.length ? 'calling ' : '') + (ringing.length ? 'ringing' : turn)
   const ready = agents.filter(a => a.connected)
   set($('doing'), doing || caller)
+  set($('mode'), personality && 'Personality: ' + personality)
+  set($('servers'), servers.length ? 'Tools over MCP: ' + servers.join(' · ') : '')
   const caption = $('caption')
   if (said && Date.now() - said.at < 30000) {
     const text = (said.role === 'user' ? 'You: ' : caller + ': ') + said.text
@@ -179,7 +185,7 @@ function draw() {
       who.textContent = text.slice(0, text.indexOf(':') + 1)
       caption.replaceChildren(who, text.slice(who.textContent.length))
     }
-  } else set(caption, n || !ready.length ? '' : 'Friends to call over ACP:\n' + ready.map(a => a.title + (runs(a) ? ' (' + runs(a) + ')' : '')).join('\n'))
+  } else set(caption, n || !ready.length ? '' : 'Friends to call over ACP:\n' + ready.map(a => a.title + (!runs(a) ? '' : ready.length > 1 ? ' (' + runs(a) + ')' : '\n' + runs(a))).join('\n'))
   fit(caption, [8, 6.2, 5.6][n] || 5, 3.8)
 }
 
@@ -196,14 +202,26 @@ async function poll() {
   setTimeout(poll, 250)
 }
 
+// A server's tools are named after it, as in orchid__play.
+const serverOf = tool => tool.includes('__') ? tool.split('__')[0].replace(/^pollen_robotics_reachy_mini_|_tool$/g, '').replaceAll('_', ' ') : ''
+
 function listen(url) {
   const ws = new WebSocket(url)
+  // Without a profile this is the one in use. It only reads.
+  const ask = profile => ws.readyState === 1 && ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'profile_tools.get', params: profile ? { profile } : {} }))
+  const again = setInterval(ask, 60000)
+  ws.onopen = () => ask()
   ws.onmessage = event => {
-    const { method, params } = JSON.parse(event.data)
+    const { id, result, method, params } = JSON.parse(event.data)
+    if (id === 1 && result) {
+      personality = result.profile.split('/').pop().replaceAll('_', ' ')
+      servers = [...new Set(result.enabled_tools.map(serverOf))].filter(Boolean)
+    }
+    if (method === 'conversation.personality') ask(params.profile)
     if (method === 'conversation.turn') turn = params.state
     if (method === 'conversation.transcript' && params.text) said = { role: params.role, text: params.text, at: Date.now() }
   }
-  ws.onclose = () => { turn = ''; setTimeout(listen, 3000, url) }
+  ws.onclose = () => { turn = personality = ''; servers = []; clearInterval(again); setTimeout(listen, 3000, url) }
 }
 
 poll()

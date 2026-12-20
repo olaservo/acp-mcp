@@ -81,7 +81,10 @@ async def main() -> None:
         pages.add(ws)
         try:
             while True:
-                await ws.receive_text()
+                request = await ws.receive_json()
+                tools = ["dance", "orchid__play", "friends__ask_agent", "notes__read_note"]
+                result = {"profile": "user_personalities/music", "enabled_tools": tools}
+                await ws.send_json({"jsonrpc": "2.0", "id": request["id"], "result": result})
         except Exception:  # noqa: BLE001 - the page went away
             pages.discard(ws)
 
