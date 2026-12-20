@@ -5,7 +5,7 @@
 <style>
   /* Sizes follow the screen height, so the text stays large on a small screen. */
   * { box-sizing: border-box; margin: 0; }
-  html, body { height: 100%; overflow: hidden; background: #000; color: #fff; font: 700 5vh/1.2 system-ui, "DejaVu Sans", sans-serif; }
+  html, body { height: 100%; overflow: hidden; background: #000; color: #fff; font: 700 5vh/1.2 Inter, system-ui, "DejaVu Sans", sans-serif; }
   body { display: grid; gap: 1vh; padding: 1vh; grid-template: 1fr / 1fr; }
   body[data-n="1"] { grid-template: 1fr / 38fr 62fr; }
   body[data-n="2"] { grid-template: 1fr 1fr / 34fr 66fr; }
@@ -102,6 +102,15 @@ function fit(el, max, min) {
 
 const runs = agent => [agent.harness, agent.model].filter(Boolean).join(' · ')
 
+// One line, made smaller if it is too wide.
+function fitLine(el) {
+  const key = el.textContent + '/' + el.clientWidth + '/' + innerHeight + '/' + document.body.dataset.n
+  if (el.dataset.fit === key || !el.clientWidth) return
+  el.style.fontSize = ''
+  if (el.scrollWidth > el.clientWidth) el.style.fontSize = Math.max(0.65, el.clientWidth / el.scrollWidth * 0.98) * parseFloat(getComputedStyle(el).fontSize) + 'px'
+  el.dataset.fit = key
+}
+
 function panel(agent, index) {
   let el = panels.get(agent.name)
   if (!el) {
@@ -137,6 +146,7 @@ function draw() {
     set(el.querySelector('h2'), a.title)
     set(el.querySelector('.state'), STATES[t.state] + (t.state === 'working' || t.state === 'done' ? ' ' + Math.round(t.seconds) + 's' : ''))
     set(el.querySelector('.runs'), runs(a))
+    fitLine(el.querySelector('.runs'))
     set(el.querySelector('.asked'), caller + ' asks: ' + t.prompt)
     const key = JSON.stringify(steps)
     if (list.dataset.key !== key) {
