@@ -3,6 +3,7 @@ import json
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 from acp.schema import PermissionOption, ToolCallLocation, ToolCallUpdate
 from test_server import add_agent, call, make_broker
@@ -177,3 +178,35 @@ def test_a_lone_agent_is_described():
         assert "fake: knows songs" in tools["ask_agent"].description
 
     asyncio.run(check())
+
+
+def test_first_ask_is_sent_once(monkeypatch):
+    sent = []
+
+    class Http:
+        def __init__(self, **_): ...
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_): ...
+        async def post(self, url, json=None):
+            sent.append((url, json))
+            raise httpx.ConnectError("robot is off")
+
+    async def check():
+        broker, conn = make_broker()
+        conn.conn.release.set()
+        hook = {"url": "http://x/ring", "json": {"file": "ring.wav"}}
+        for extra, expected in (({}, 1), ({"again_after_s": 0}, 3)):
+            broker.agents["fake"] = AgentConfig.from_dict("fake", {"url": "ws://x", "first_ask": hook | extra})
+            mcp = build_server(broker)
+            for _ in range(2):
+                assert (await call(mcp, "ask_agent", {"prompt": "go"}))["state"] == "idle"
+                await asyncio.sleep(0)
+            assert sent == [("http://x/ring", {"file": "ring.wav"})] * expected
+
+    monkeypatch.setattr("acp_mcp.server.httpx.AsyncClient", Http)
+    asyncio.run(check())
+    for bad in (None, {}, {"url": "file:///x"}, {"url": "http://x", "cmd": "x"}):
+        with pytest.raises(ValueError):
+            AgentConfig.from_dict("bad", {"url": "ws://x", "first_ask": bad})

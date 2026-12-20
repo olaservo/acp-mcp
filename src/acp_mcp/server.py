@@ -6,9 +6,12 @@ import argparse
 import asyncio
 import logging
 import os
+import time
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from typing import Annotated
 
+import httpx
 from mcp.server.fastmcp import Context, FastMCP
 from pydantic import Field
 
@@ -67,6 +70,29 @@ def build_server(
     elif (only := next(iter(broker.agents.values()))).description:
         ask_description += f"\n\nThe agent is {only.name}: {only.description}"
 
+    last_asked: dict[str, float] = {}
+    hooks: set[asyncio.Task] = set()
+
+    async def post_first_ask(agent: str, hook: Mapping) -> None:
+        try:
+            async with httpx.AsyncClient(timeout=3) as http:
+                (await http.post(hook["url"], json=hook.get("json"))).raise_for_status()
+        except httpx.HTTPError as exc:
+            log.warning("first_ask for %s failed: %s", agent, exc or type(exc).__name__)
+
+    def announce(agent: str) -> None:
+        """Sends the agent's first_ask request, without holding up the task."""
+        now, before = time.monotonic(), last_asked.get(agent)
+        last_asked[agent] = now
+        hook = broker.agents[agent].first_ask
+        if hook is None:
+            return
+        again = hook.get("again_after_s")
+        if before is None or (again is not None and now - before >= again):
+            task = asyncio.create_task(post_first_ask(agent, hook))
+            hooks.add(task)
+            task.add_done_callback(hooks.discard)
+
     @mcp.tool(description=ask_description)
     async def ask_agent(
         prompt: Annotated[
@@ -102,6 +128,7 @@ def build_server(
                 "error": f"{sess.agent_name} is still working on its earlier task. Wait for it, or cancel it first.",
                 **sess.status(),
             }
+        announce(sess.agent_name)
         log.info("ask_agent on %s (%s): %.200s", sess.session_id, sess.agent_name, prompt)
 
         async def report() -> None:

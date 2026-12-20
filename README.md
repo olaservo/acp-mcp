@@ -81,6 +81,8 @@ Each agent's `cwd` sets the ACP session folder and, for stdio, the process folde
 
 `allow_tools` is a list of tool titles, such as `["orchid/play", "notes/read_note"]`. A request whose whole title is on the list is allowed once, in addition to what `file_access` allows, and everything else is declined. fast-agent titles an MCP tool `server/tool`. Agents that put arguments in the title will not match.
 
+`first_ask` sends one HTTP POST the first time the agent is asked after the server starts, for example to ring a phone: `{"url": "http://…", "json": {…}, "again_after_s": 1800}`. With `again_after_s` it is sent again once that long has passed since the last task. The task does not wait for it, and a failure is only logged.
+
 The file modes require an existing folder, a recognised tool name (`Read`, `read_file`, `Write`, `write_file` or `Edit`), corresponding ACP kind (`read` or `edit`), and one `path` or `file_path` in the input. All reported locations must stay inside the folder. The bridge grants only `allow_once`. Global deny rules still apply. Shell requests, missing fields and unfamiliar input shapes get no approval. Inspect actual adapter requests before relying on file operations.
 
 **These checks cover only requests sent to the bridge.** A working directory provides no OS isolation. Agents may run tools without asking, inherit credentials or access files directly. Use their own sandbox and approval controls, restrict access to trusted clients and keep sensitive material out of the demo folders.

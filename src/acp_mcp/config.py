@@ -41,6 +41,7 @@ class AgentConfig:
     description: str | None = None
     file_access: str | None = None
     allow_tools: tuple[str, ...] | None = None
+    first_ask: Mapping | None = None
 
     @classmethod
     def from_dict(cls, name: str, data: Mapping) -> AgentConfig:
@@ -65,6 +66,13 @@ class AgentConfig:
             if not isinstance(tools, list) or not all(isinstance(t, str) and t.strip() for t in tools):
                 raise ValueError(f"agent {name!r}: allow_tools must be a list of tool titles")
             cfg = replace(cfg, allow_tools=tuple(tools))
+        if "first_ask" in data:
+            hook = data["first_ask"]
+            if not isinstance(hook, dict) or not str(hook.get("url", "")).startswith(("http://", "https://")):
+                raise ValueError(f"agent {name!r}: first_ask needs an http url")
+            if hook.keys() - {"url", "json", "again_after_s"}:
+                raise ValueError(f"agent {name!r}: first_ask takes url, json and again_after_s")
+            cfg = replace(cfg, first_ask=hook)
         if cfg.cwd is not None and not (isinstance(cfg.cwd, str) and cfg.cwd.strip()):
             raise ValueError(f"agent {name!r}: cwd must be a non-empty path")
         if "file_access" in data:
