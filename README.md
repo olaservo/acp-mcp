@@ -96,11 +96,14 @@ The file modes require an existing folder, a recognised tool name (`Read`, `read
 |---|---|
 | `caller=Reachy` | Name of the caller. |
 | `app=ws://<robot>:7860/rpc` | Also show what the Reachy Mini conversation app hears and says, its personality, and the MCP servers that personality has tools from. The servers are the ones set up, which may not all be running. The page only reads. |
+| `view=reachysoft` | Show the ReachySoft desktop between calls. Add `app` to get the installed servers and active personality from Reachy. |
 | `linger=25` | Seconds the panels stay after the last agent has finished. |
 
 An agent's optional `display` sets how its panel looks: `{"title": "Music teacher", "color": "#7a2fb5", "tools": {"notes/read_note": "Reading a note"}}`. `tools` gives tool titles plainer names. Each panel also names the agent program and its model. The program is the name it gives when it connects. The model is the one the session reports, or else the `--model` in the agent's `command`, or else `model` in `display`. fast-agent 0.10.86 does not report its model.
 
-`uv run python scripts/watch_demo.py` plays made-up calls on the page, with no agents.
+ReachySoft uses `tool_spaces.list` for the icons and `profile_tools.get` for the gold badges. A badge means the personality has tools from that server. Select an icon to see its details. The Friends window opens automatically during a call. Answers and group calls get the full screen, then the desktop returns after the linger time.
+
+`uv run python scripts/watch_demo.py` plays made-up calls with no agents. It prints the original page address first and the ReachySoft address second. Add `--idle` to browse the desktop without incoming calls.
 
 ## Observed with goose 1.64.0 (2026-12-17)
 

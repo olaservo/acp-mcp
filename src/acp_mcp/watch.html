@@ -278,21 +278,23 @@
       <path fill="#1f5e65" d="M36 330 Q103 304 244 310 L302 305 Q440 306 476 333 L242 324 Q118 348 36 330Z"/>
     </g>
     <g id="desk" stroke="#142634" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round">
-      <!-- Reachy's pedestal and neck -->
-      <path fill="#bdcfc7" d="M83 302 Q91 266 123 260 L188 257 Q227 259 243 302 L242 315 C224 335 96 337 82 317Z"/>
-      <path fill="#fff8e4" d="M85 300 Q98 261 123 261 L188 257 Q228 260 241 301 C224 318 104 321 85 300Z"/>
-      <path fill="#d6dfd1" stroke="none" d="M88 299 Q106 251 133 268 L181 283 Q121 284 122 309 Q96 307 88 299Z"/>
-      <path fill="#5c7981" d="M125 227 V263 Q145 279 194 263 L201 223Z"/>
-      <path d="M146 244 L138 264 M166 244 L173 265 M187 241 L181 262" stroke="#ffefd9" stroke-width="5"/>
-      <g id="head">
-        <g transform="translate(95 120) rotate(-13)"><use class="antenna" href="#aerial"/></g>
-        <g transform="translate(222 116) rotate(15)"><use class="antenna" href="#aerial"/></g>
-        <path fill="#b3c8c6" d="M63 146 Q68 104 123 101 L218 99 Q273 100 279 144 L277 196 Q276 237 234 241 L120 249 Q60 251 59 195Z"/>
-        <path fill="#fffae7" d="M77 156 Q80 112 121 108 Q184 99 233 103 Q275 107 279 147 L278 191 Q277 227 236 235 Q172 246 117 241 Q76 239 76 199Z"/>
-        <path fill="#dbe5d5" stroke="none" d="M81 155 Q84 125 99 120 Q75 217 126 228 Q199 237 263 221 Q238 241 122 239 Q73 239 81 155Z"/>
-        <path d="M147 177 L233 173" stroke-width="12"/>
-        <use href="#eye" transform="translate(145 177)"/>
-        <use href="#eye" transform="translate(231 172) scale(.77)"/>
+      <g id="robot">
+        <!-- Reachy's pedestal and neck -->
+        <path fill="#bdcfc7" d="M83 302 Q91 266 123 260 L188 257 Q227 259 243 302 L242 315 C224 335 96 337 82 317Z"/>
+        <path fill="#fff8e4" d="M85 300 Q98 261 123 261 L188 257 Q228 260 241 301 C224 318 104 321 85 300Z"/>
+        <path fill="#d6dfd1" stroke="none" d="M88 299 Q106 251 133 268 L181 283 Q121 284 122 309 Q96 307 88 299Z"/>
+        <path fill="#5c7981" d="M125 227 V263 Q145 279 194 263 L201 223Z"/>
+        <path d="M146 244 L138 264 M166 244 L173 265 M187 241 L181 262" stroke="#ffefd9" stroke-width="5"/>
+        <g id="head">
+          <g transform="translate(95 120) rotate(-13)"><use class="antenna" href="#aerial"/></g>
+          <g transform="translate(222 116) rotate(15)"><use class="antenna" href="#aerial"/></g>
+          <path fill="#b3c8c6" d="M63 146 Q68 104 123 101 L218 99 Q273 100 279 144 L277 196 Q276 237 234 241 L120 249 Q60 251 59 195Z"/>
+          <path fill="#fffae7" d="M77 156 Q80 112 121 108 Q184 99 233 103 Q275 107 279 147 L278 191 Q277 227 236 235 Q172 246 117 241 Q76 239 76 199Z"/>
+          <path fill="#dbe5d5" stroke="none" d="M81 155 Q84 125 99 120 Q75 217 126 228 Q199 237 263 221 Q238 241 122 239 Q73 239 81 155Z"/>
+          <path d="M147 177 L233 173" stroke-width="12"/>
+          <use href="#eye" transform="translate(145 177)"/>
+          <use href="#eye" transform="translate(231 172) scale(.77)"/>
+        </g>
       </g>
       <!-- Rotary phone -->
       <g id="base">
@@ -347,6 +349,7 @@
   <div class="answer"></div>
 </template>
 
+<!-- Optional desktop -->
 <script>
 // ?caller=Reachy      who is calling
 // ?app=ws://…/rpc     the Reachy Mini conversation app, for what is being said, its personality and its tools
@@ -391,13 +394,17 @@ function fitLine(el, floor = .65) {
 }
 
 // Same picture and station colour in the directory and on the call.
+function friendIcon(agent) {
+  const icon = { 'music-teacher': 'music', librarian: 'book', coder: 'code', joker: 'joke' }
+  return Object.hasOwn(icon, agent.name) ? icon[agent.name] : 'phone'
+}
+
 function identity(header, agent, index) {
   const color = /^#[0-9a-f]{6}$/i.test(agent.color) ? agent.color : COLORS[index % COLORS.length]
-  const icon = { 'music-teacher': 'music', librarian: 'book', coder: 'code', joker: 'joke' }
   header.append($('identity').content.cloneNode(true))
   header.style.setProperty('--spot', color)
   header.style.setProperty('--tint', 'color-mix(in srgb, ' + color + ' 23%, #fffaf1)')
-  header.querySelector('use').setAttribute('href', '#' + (Object.hasOwn(icon, agent.name) ? icon[agent.name] : 'phone'))
+  header.querySelector('use').setAttribute('href', '#' + friendIcon(agent))
   header.querySelector('h2').textContent = agent.title
   header.querySelector('.runs').textContent = runs(agent)
 }
@@ -430,7 +437,7 @@ function panel(agent, index) {
   return el
 }
 
-function drawCaller(n, busy) {
+function drawCaller(n, busy, night) {
   const ringing = busy.some(a => a.turn.state === 'ringing')
   const status = { listening: 'Listening', thinking: 'Thinking', speaking: 'Talking' }[turn]
   let doing = status || (n ? 'Call ended' : 'Ready')
@@ -438,6 +445,7 @@ function drawCaller(n, busy) {
   else if (busy.length && turn !== 'speaking') doing = 'On the phone'
   $('caller').className = (busy.length ? 'calling ' : '') + (ringing ? 'ringing' : status ? turn : 'ready')
   set($('doing'), doing)
+  if (night) set($('voice'), n ? '' : status || '')
   const name = $('speaker').querySelector('h1')
   set(name, caller)
   fitLine(name)
@@ -456,10 +464,10 @@ function drawCaller(n, busy) {
       who.textContent = label
       caption.replaceChildren(who, said.text)
     }
-    fit(caption, [8, 6.2, 5.6][n] || 5, 3.8)
+    fit(caption, night ? 5 : [8, 6.2, 5.6][n] || 5, 3.8)
   } else {
     set(caption, '')
-    if (!n) directory()
+    if (!n && !night) directory()
   }
 }
 
@@ -478,7 +486,9 @@ function draw() {
   const n = onCall.length
   document.body.dataset.n = n
   document.body.classList.toggle('crowd', n > 2)
-  drawCaller(n, active)
+  const night = desktop?.draw(onCall.map(([agent]) => agent))
+  drawCaller(n, active, night)
+  if (night) return
   for (const [a, i] of onCall) {
     const t = a.turn, el = panel(a, i), list = el.querySelector('.steps')
     const steps = t.steps.map(s => ({ ...s, state: s.state === 'busy' && t.ended_s_ago !== null ? 'done' : s.state }))
@@ -528,7 +538,12 @@ const serverOf = tool => tool.includes('__') ? tool.split('__')[0].replace(/^pol
 function listen(url) {
   const ws = new WebSocket(url)
   // Without a profile this is the one in use. It only reads.
-  const ask = profile => ws.readyState === 1 && ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'profile_tools.get', params: profile ? { profile } : {} }))
+  function ask(profile) {
+    if (ws.readyState !== WebSocket.OPEN) return
+    const params = profile ? { profile } : {}
+    ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'profile_tools.get', params }))
+    if (desktop) ws.send(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tool_spaces.list', params: {} }))
+  }
   const again = setInterval(ask, 60000)
   ws.onopen = () => ask()
   ws.onmessage = event => {
@@ -536,15 +551,24 @@ function listen(url) {
     if (id === 1 && result) {
       personality = result.profile.split('/').pop().replaceAll('_', ' ')
       servers = [...new Set(result.enabled_tools.map(serverOf))].filter(Boolean)
+      desktop?.profile(result)
     }
+    if (id === 2) desktop?.inventory(result?.spaces)
     if (method === 'conversation.personality') ask(params.profile)
     if (method === 'conversation.turn') turn = params.state
     if (method === 'conversation.transcript' && params.text) said = { role: params.role, text: params.text, at: Date.now() }
   }
-  ws.onclose = () => { turn = personality = ''; servers = []; clearInterval(again); setTimeout(listen, 3000, url) }
+  ws.onclose = () => {
+    turn = personality = ''
+    servers = []
+    desktop?.disconnect()
+    clearInterval(again)
+    setTimeout(listen, 3000, url)
+  }
 }
 
-poll()
 const app = query.get('app')
+const desktop = $('desktop') ? setupReachySoft() : null
+poll()
 if (app) listen(app)
 </script>

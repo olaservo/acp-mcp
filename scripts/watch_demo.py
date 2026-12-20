@@ -3,6 +3,7 @@
 uv run python scripts/watch_demo.py
 """
 
+import argparse
 import asyncio
 import time
 
@@ -21,6 +22,17 @@ FRIENDS = {
     "coder": ("Coder", "#b3430b", "@agentclientprotocol/claude-agent-acp", "Opus 5.5"),
     "joker": ("Joke writer", "#1c56b8", "@agentclientprotocol/codex-acp", "GPT-6 Luna"),
 }
+# Installed servers and the tools Music can use are separate in Reachy's conversation app.
+SPACES = [
+    "agent",
+    "orchid",
+    "friends",
+    "hass",
+    "notes",
+    "pollen-robotics/reachy-mini-knowledge-tool",
+    "pollen-robotics/reachy-mini-search-tool",
+    "pollen-robotics/reachy-mini-weather-tool",
+]
 CALLS = {
     "music-teacher": (
         "Which buttons make an E minor seven chord, and is it in any of the songs?",
@@ -60,7 +72,7 @@ async def play(broker: Broker, name: str, ring_s: float, pace: float) -> None:
     session.history.append(turn)
 
 
-async def main() -> None:
+async def main(*, idle: bool) -> None:
     broker = Broker(
         {
             n: AgentConfig(name=n, url="ws://demo", display={"title": t, "color": c, "model": m})
@@ -82,8 +94,13 @@ async def main() -> None:
         try:
             while True:
                 request = await ws.receive_json()
-                tools = ["dance", "orchid__play", "friends__ask_agent", "notes__read_note"]
-                result = {"profile": "user_personalities/music", "enabled_tools": tools}
+                if request["method"] == "tool_spaces.list":
+                    result = {"spaces": [{"slug": name} for name in SPACES]}
+                elif request["method"] == "profile_tools.get":
+                    tools = ["dance", "orchid__play", "friends__ask_agent", "notes__read_note"]
+                    result = {"profile": "user_personalities/music", "enabled_tools": tools}
+                else:
+                    raise ValueError("Unexpected demo request")
                 await ws.send_json({"jsonrpc": "2.0", "id": request["id"], "result": result})
         except Exception:  # noqa: BLE001 - the page went away
             pages.discard(ws)
@@ -127,10 +144,21 @@ async def main() -> None:
             log_level="warning",
         )
     )
-    print(f"http://127.0.0.1:{PORT}/watch?linger=12&app=ws://127.0.0.1:{PORT}/rpc", flush=True)
-    shows = asyncio.create_task(show())
-    await server.serve()
-    shows.cancel()
+    url = f"http://127.0.0.1:{PORT}/watch?linger=12&app=ws://127.0.0.1:{PORT}/rpc"
+    print(url, flush=True)
+    print(f"{url}&view=reachysoft", flush=True)
+    shows = None if idle else asyncio.create_task(show())
+    try:
+        await server.serve()
+    finally:
+        if shows:
+            shows.cancel()
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--idle", action="store_true", help="Keep the desktop available without incoming calls.")
+    try:
+        asyncio.run(main(idle=parser.parse_args().idle))
+    except KeyboardInterrupt:
+        pass

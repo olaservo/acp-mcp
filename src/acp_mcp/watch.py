@@ -6,12 +6,14 @@ import json
 import time
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import parse_qs
 
 from .auth import LOOPBACK_HOSTS
 from .client import AgentSession, Broker, Turn
 from .config import AgentConfig
 
 PAGE = Path(__file__).with_name("watch.html")
+DESKTOP = PAGE.with_name("reachysoft.html")
 MAX_DETAIL = 70
 
 
@@ -128,6 +130,8 @@ class Watch:
             status, kind, body = 403, b"text/plain", b"Only for a browser on this machine."
         elif scope["path"] == "/watch":
             body = PAGE.read_bytes()
+            if parse_qs(scope.get("query_string", b"").decode("latin-1")).get("view") == ["reachysoft"]:
+                body = body.replace(b"<!-- Optional desktop -->", DESKTOP.read_bytes())
         else:
             kind, body = b"application/json", json.dumps(snapshot(self.broker)).encode()
         headers = [

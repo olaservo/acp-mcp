@@ -26,13 +26,30 @@ def test_only_this_machine():
     async def check():
         assert await status("/watch") == await status("/watch/state") == 200
         assert await status("/watch/state", client="::1", host="[::1]:8770") == 200
-        for path in ("/watch", "/watch/state"):
+        for path in ("/watch", "/watch?view=reachysoft", "/watch/state"):
             assert await status(path, client="10.0.0.9") == 403
             assert await status(path, host="evil.example") == 403
             assert await status(path, host="localhost.evil.example") == 403
             assert await status(path, method="POST") == 403
         # Everything else still needs the token.
         assert await status("/mcp") == await status("/watch/other") == 401
+
+    asyncio.run(check())
+
+
+def test_reachysoft_is_opt_in():
+    broker, _ = make_broker()
+    app = Watch(Starlette(), broker)
+
+    async def check():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as http:
+            classic = await http.get("/watch")
+            desktop = await http.get("/watch?view=reachysoft&linger=12")
+            assert desktop.status_code == 200 and 'id="desktop"' in desktop.text
+            assert 'id="desktop"' not in classic.text
+            assert desktop.headers["cache-control"] == "no-store"
+            assert desktop.headers["x-frame-options"] == "DENY"
+            assert 'id="picture-orchid"' in desktop.text and 'id="scene"' in desktop.text
 
     asyncio.run(check())
 
