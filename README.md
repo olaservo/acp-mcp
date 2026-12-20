@@ -47,6 +47,7 @@ In the Reachy Mini conversation app, add the server on the Tools page with the t
 | `ACP_MCP_CWD` | `cwd` handed to `session/new`. Default: the server's working directory. |
 | `ACP_MCP_WARM_UP` | `0` to connect to an agent only when it is first asked. By default every agent is connected, and its session opened, when the server starts. On 2026-12-18 a first ask to three cold agents took 45 s, and the Reachy Mini conversation app gives a tool call 30 s. |
 | `ACP_MCP_WAIT_S` | How long `ask_agent` waits before returning a running turn. Default 20. |
+| `ACP_MCP_WATCH` | `1` (or `--watch`) to serve `/watch`, a page showing the agents at work. See Watch the calls. |
 | `ACP_MCP_HOST`, `ACP_MCP_PORT`, `ACP_MCP_TRANSPORT`, `ACP_MCP_LOG_LEVEL` | Server settings. |
 
 The client declares no filesystem or terminal capability, so the agent does its own file and shell work.
@@ -86,6 +87,20 @@ Each agent's `cwd` sets the ACP session folder and, for stdio, the process folde
 The file modes require an existing folder, a recognised tool name (`Read`, `read_file`, `Write`, `write_file` or `Edit`), corresponding ACP kind (`read` or `edit`), and one `path` or `file_path` in the input. All reported locations must stay inside the folder. The bridge grants only `allow_once`. Global deny rules still apply. Shell requests, missing fields and unfamiliar input shapes get no approval. Inspect actual adapter requests before relying on file operations.
 
 **These checks cover only requests sent to the bridge.** A working directory provides no OS isolation. Agents may run tools without asking, inherit credentials or access files directly. Use their own sandbox and approval controls, restrict access to trusted clients and keep sensitive material out of the demo folders.
+
+## Watch the calls
+
+`http://127.0.0.1:<port>/watch` shows who is calling and a panel for each agent on the call: what it was asked, the tools it uses and its answer as it arrives. The text is large, for a small screen. Up to four agents fit. The page is off unless `ACP_MCP_WATCH=1` is set. It has no sign-in, and only a browser on the same machine can open it, using `127.0.0.1` or `localhost`. From another machine, use an SSH tunnel.
+
+| In the page address | |
+|---|---|
+| `caller=Reachy` | Name of the caller. |
+| `app=ws://<robot>:7860/rpc` | Also show what the Reachy Mini conversation app hears and says. The page only listens to it. |
+| `linger=25` | Seconds the panels stay after the last agent has finished. |
+
+An agent's optional `display` sets how its panel looks: `{"title": "Music teacher", "color": "#7a2fb5", "tools": {"notes/read_note": "Reading a note"}}`. `tools` gives tool titles plainer names.
+
+`uv run python scripts/watch_demo.py` plays made-up calls on the page, with no agents.
 
 ## Observed with goose 1.64.0 (2026-12-17)
 

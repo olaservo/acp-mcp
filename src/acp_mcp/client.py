@@ -57,6 +57,8 @@ class Turn:
     tool_calls: dict[str, dict] = field(default_factory=dict)
     permissions: list[dict] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
+    inputs: dict[str, Any] = field(default_factory=dict)
+    hold_until: float | None = None
 
     @property
     def answer(self) -> str:
@@ -109,6 +111,7 @@ class Turn:
                 "kind": update.kind,
                 "status": update.status or "pending",
             }
+            self.inputs[update.tool_call_id] = update.raw_input
         elif isinstance(update, ToolCallProgress):
             entry = self.tool_calls.setdefault(
                 update.tool_call_id,
@@ -123,6 +126,8 @@ class Turn:
                 value = getattr(update, name, None)
                 if value is not None:
                     entry[name] = value
+            if update.raw_input is not None:
+                self.inputs[update.tool_call_id] = update.raw_input
         elif isinstance(update, UserMessageChunk):
             return
         else:

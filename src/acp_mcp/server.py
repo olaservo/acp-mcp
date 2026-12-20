@@ -18,6 +18,7 @@ from pydantic import Field
 from .auth import LOOPBACK_HOSTS, BearerAuth
 from .client import AgentBusy, Broker, UnknownSession
 from .config import PermissionPolicy, load_agents
+from .watch import Watch
 
 log = logging.getLogger("acp_mcp")
 
@@ -130,7 +131,9 @@ def build_server(
                 "error": f"{sess.agent_name} is still working on its earlier task. Wait for it, or cancel it first.",
                 **sess.status(),
             }
-        hold_until = time.monotonic() + announce(sess.agent_name)
+        hold_until = time.monotonic() + (hold := announce(sess.agent_name))
+        if hold and sess.current is not None:
+            sess.current.hold_until = hold_until
         log.info("ask_agent on %s (%s): %.200s", sess.session_id, sess.agent_name, prompt)
 
         async def report() -> None:
@@ -227,6 +230,12 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--host", default=os.environ.get("ACP_MCP_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("ACP_MCP_PORT", "8765")))
+    parser.add_argument(
+        "--watch",
+        action="store_true",
+        default=os.environ.get("ACP_MCP_WATCH") == "1",
+        help="serve /watch, a page showing the agents at work, to a browser on this machine",
+    )
     parser.add_argument("--log-level", default=os.environ.get("ACP_MCP_LOG_LEVEL", "INFO"))
     args = parser.parse_args(argv)
     logging.basicConfig(
@@ -265,4 +274,6 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(f"ACP_MCP_TOKEN is required when listening on {args.host}. Set it, or use --host 127.0.0.1.")
     else:
         log.warning("ACP_MCP_TOKEN is not set: no sign-in, loopback only")
+    if args.watch:
+        app = Watch(app, broker)
     uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level.lower())

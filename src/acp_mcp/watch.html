@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Phone a friend</title>
+<style>
+  /* Sizes follow the screen height, so the text stays large on a small screen. */
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; background: #000; color: #fff; font: 700 5vh/1.2 system-ui, "DejaVu Sans", sans-serif; }
+  body { display: grid; gap: 1vh; padding: 1vh; grid-template: 1fr / 1fr; }
+  body[data-n="1"] { grid-template: 1fr / 38fr 62fr; }
+  body[data-n="2"] { grid-template: 1fr 1fr / 34fr 66fr; }
+  body[data-n="3"], body[data-n="4"] { grid-template: 22fr 39fr 39fr / 1fr 1fr; }
+  body[data-n="2"] #caller { grid-row: span 2; }
+  body[data-n="3"] #caller, body[data-n="4"] #caller { grid-column: span 2; flex-direction: row; text-align: left; }
+  body[data-n="3"] .friend.last { grid-column: span 2; }
+
+  section { min-width: 0; min-height: 0; overflow: hidden; border-radius: 2vh; padding: 2vh 2.5vh; display: flex; flex-direction: column; gap: 1.2vh; }
+  #caller { background: #20242c; align-items: center; justify-content: center; text-align: center; }
+  #caller svg { height: 34vh; flex: none; }
+  body[data-n="0"] #caller svg { height: 44vh; }
+  body[data-n="3"] #caller svg, body[data-n="4"] #caller svg { height: 19vh; }
+  #words { min-width: 0; width: 100%; }
+  #doing { font-size: 7.5vh; color: #ffd84d; }
+  #caption { font-size: 6.2vh; font-weight: 600; max-height: 34vh; overflow: hidden; margin-top: 1.5vh; overflow-wrap: anywhere; }
+  body[data-n="3"] #caption, body[data-n="4"] #caption { max-height: 10.5vh; font-size: 5vh; margin-top: .5vh; }
+  body[data-n="0"] #doing { font-size: 10vh; } body[data-n="0"] #caption { font-size: 8vh; }
+  body[data-n="2"] #doing { font-size: 6.5vh; } body[data-n="2"] #caption { font-size: 5.6vh; }
+  #caption b { color: #9fd0ff; }
+
+  .friend { background: var(--c); color: #fff; animation: slide .45s ease-out; }
+  @keyframes slide { from { transform: translateX(100%); } }
+  .friend header { display: flex; justify-content: space-between; align-items: baseline; gap: 2vh; white-space: nowrap; }
+  .friend h2 { font-size: 9vh; overflow: hidden; text-overflow: ellipsis; }
+  .friend .state { font-size: 6vh; background: #fff; color: #000; border-radius: 1vh; padding: 0 1.5vh; }
+  .friend.working .state, .friend.ringing .state { background: #ffd84d; }
+  .friend.ringing .state { animation: ring .25s infinite alternate; }
+  @keyframes ring { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+  .asked { font-size: 6vh; font-weight: 600; opacity: .9; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; flex: none; }
+  .steps { list-style: none; padding: 0; font-size: 6.2vh; line-height: 1.35; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; flex: 0 1 auto; min-height: 6vh; }
+  .steps li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; opacity: .75; }
+  .steps li.busy { opacity: 1; color: #ffd84d; }
+  .steps li::before { content: "✓ "; } .steps li.busy::before { content: "▸ "; } .steps li.failed::before { content: "✗ "; }
+  .answer { flex: 1 1 0; min-height: 0; overflow: hidden; background: #fff; color: #000; border-radius: 1.5vh; padding: 1.5vh 2vh; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .answer:empty { display: none; }
+  body[data-n="2"] .friend h2 { font-size: 7vh; } body[data-n="2"] .state { font-size: 5vh; }
+  body[data-n="2"] .asked { font-size: 5.4vh; -webkit-line-clamp: 2; } body[data-n="2"] .steps { font-size: 5.4vh; }
+  body[data-n="3"] .friend, body[data-n="4"] .friend { padding: 1.2vh 1.8vh; gap: .6vh; }
+  body[data-n="3"] h2, body[data-n="4"] h2 { font-size: 6vh; } body[data-n="3"] .state, body[data-n="4"] .state { font-size: 4.4vh; }
+  body[data-n="3"] .asked, body[data-n="4"] .asked { font-size: 5vh; -webkit-line-clamp: 2; }
+  body[data-n="3"] .steps, body[data-n="4"] .steps { font-size: 4.9vh; }
+  .short .steps li:not(:last-child) { display: none; }
+  /* With several friends on screen the answer takes the room of the question. */
+  .friend.many.answered .asked, body[data-n="3"] .answered .steps, body[data-n="4"] .answered .steps { display: none; }
+
+  #phone { display: none; } .calling #phone { display: block; }
+  .antenna { transform-box: fill-box; transform-origin: 50% 100%; }
+  .ringing .antenna, .speaking .antenna { animation: wiggle .3s infinite alternate ease-in-out; }
+  @keyframes wiggle { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
+  #lost { position: fixed; inset: auto 0 0; background: #b00020; text-align: center; font-size: 5vh; }
+</style>
+
+<section id="caller">
+  <svg viewBox="0 0 200 170" aria-hidden="true">
+    <g stroke="#fff" stroke-width="5" stroke-linecap="round"><path class="antenna" d="M70 55 L55 8"/><path class="antenna" d="M130 55 L145 8"/></g>
+    <rect x="35" y="52" width="130" height="82" rx="34" fill="#fff"/>
+    <circle cx="75" cy="92" r="19" fill="#111"/><circle cx="125" cy="92" r="23" fill="#111"/>
+    <circle cx="81" cy="86" r="5" fill="#fff"/><circle cx="133" cy="85" r="6" fill="#fff"/>
+    <rect x="70" y="140" width="60" height="26" rx="10" fill="#fff"/>
+    <g id="phone" transform="rotate(12 176 95)"><rect x="166" y="52" width="17" height="88" rx="8" fill="#e0322c"/><rect x="152" y="48" width="30" height="26" rx="8" fill="#e0322c"/><rect x="152" y="118" width="30" height="26" rx="8" fill="#e0322c"/></g>
+  </svg>
+  <div id="words"><div id="doing"></div><div id="caption"></div></div>
+</section>
+
+<script>
+// ?caller=Reachy      who is calling
+// ?app=ws://…/rpc     the Reachy Mini conversation app, for what is being said (it is only listened to)
+// ?linger=25          seconds the friends stay on screen after the last one has finished
+const query = new URLSearchParams(location.search)
+const caller = query.get('caller') || 'Reachy'
+const linger = Number(query.get('linger')) || 25
+const COLORS = ['#7a2fb5', '#0b6e4f', '#b3430b', '#1c56b8']
+const STATES = { ringing: 'Ringing', working: 'Working', stopping: 'Hanging up', stopped: 'Hung up', error: 'Problem', done: 'Done' }
+const $ = id => document.getElementById(id)
+const set = (el, text) => { if (el.textContent !== text) el.textContent = text }
+const panels = new Map()
+const onScreen = new Set()
+let agents = [], turn = '', said = null, wasBusy = false
+
+// The largest size that fits. Text that is still too long shows its end.
+function fit(el, max, min) {
+  const key = el.textContent.length + '/' + el.clientHeight + '/' + el.clientWidth + '/' + innerHeight
+  if (el.dataset.fit === key || !el.clientHeight) return
+  let size = max
+  do el.style.fontSize = size + 'vh'
+  while (el.scrollHeight > el.clientHeight + 1 && (size -= 0.4) >= min)
+  el.scrollTop = el.scrollHeight
+  el.dataset.fit = key
+}
+
+function panel(agent, index) {
+  let el = panels.get(agent.name)
+  if (!el) {
+    el = document.createElement('section')
+    el.innerHTML = '<header><h2></h2><span class="state"></span></header><p class="asked"></p><ul class="steps"></ul><div class="answer"></div>'
+    el.style.setProperty('--c', /^#[0-9a-f]{6}$/i.test(agent.color) ? agent.color : COLORS[index % COLORS.length])
+    panels.set(agent.name, el)
+    document.body.append(el)
+  }
+  return el
+}
+
+function draw() {
+  // Friends called together stay together: they leave when the last one has been done for a while, or at the next call.
+  const called = agents.filter(a => a.turn)
+  const active = called.filter(a => a.turn.ended_s_ago === null)
+  if (active.length && !wasBusy) onScreen.clear()
+  wasBusy = active.length > 0
+  const recent = called.filter(a => a.turn.ended_s_ago !== null && a.turn.ended_s_ago < linger)
+  if (!active.length && !recent.length) onScreen.clear()
+  for (const a of active.length || onScreen.size ? active : recent) onScreen.add(a.name)
+  const onCall = agents.map((a, i) => [a, i]).filter(([a]) => a.turn && onScreen.has(a.name))
+    .sort(([a], [b]) => b.turn.id - a.turn.id).slice(0, 4).sort((a, b) => a[1] - b[1])
+  for (const [name, el] of panels) if (!onCall.some(([a]) => a.name === name)) { el.remove(); panels.delete(name) }
+  const n = onCall.length
+  document.body.dataset.n = n
+  for (const [a, i] of onCall) {
+    const t = a.turn, el = panel(a, i), list = el.querySelector('.steps')
+    const steps = t.steps.map(s => ({ ...s, state: s.state === 'busy' && t.ended_s_ago !== null ? 'done' : s.state }))
+    if (t.state === 'working' && !t.answer && !steps.some(s => s.state === 'busy')) steps.push({ text: 'Thinking', detail: '', state: 'busy' })
+    el.className = 'friend ' + t.state + (n > 1 || t.answer ? ' short' : '') + (n > 1 ? ' many' : '') + (t.answer ? ' answered' : '') + (a === onCall[n - 1][0] ? ' last' : '')
+    el.style.order = i + 1
+    set(el.querySelector('h2'), a.title)
+    set(el.querySelector('.state'), STATES[t.state] + (t.state === 'working' || t.state === 'done' ? ' ' + Math.round(t.seconds) + 's' : ''))
+    set(el.querySelector('.asked'), caller + ' asks: ' + t.prompt)
+    const key = JSON.stringify(steps)
+    if (list.dataset.key !== key) {
+      list.dataset.key = key
+      list.replaceChildren(...steps.slice(-5).map(s => {
+        const li = document.createElement('li')
+        li.className = s.state
+        li.textContent = s.text + (s.detail ? ': ' + s.detail : '')
+        return li
+      }))
+    }
+    const answer = el.querySelector('.answer')
+    set(answer, t.answer.trim() || (t.state === 'error' ? 'Something went wrong.' : ''))
+    fit(answer, n > 2 ? 7 : n > 1 ? 8 : 11, n > 2 ? 4.4 : 5)
+  }
+  const busy = onCall.filter(([a]) => a.turn.ended_s_ago === null).map(([a]) => a)
+  const ringing = busy.filter(a => a.turn.state === 'ringing')
+  const names = list => list.length > (n > 2 ? 1 : 2) ? list.length + ' friends' : list.map(a => a.title).join(' and ')
+  let doing = { listening: 'Listening', thinking: 'Thinking', speaking: 'Talking' }[turn]
+  if (ringing.length) doing = 'Calling ' + names(ringing)
+  else if (busy.length) doing = (turn === 'speaking' ? 'Talking, with ' : 'On the phone with ') + names(busy) + (turn === 'speaking' ? ' on the line' : '')
+  $('caller').className = (busy.length ? 'calling ' : '') + (ringing.length ? 'ringing' : turn)
+  const ready = agents.filter(a => a.connected)
+  set($('doing'), doing || caller)
+  const caption = $('caption')
+  if (said && Date.now() - said.at < 30000) {
+    const text = (said.role === 'user' ? 'You: ' : caller + ': ') + said.text
+    if (caption.textContent !== text) {
+      const who = document.createElement('b')
+      who.textContent = text.slice(0, text.indexOf(':') + 1)
+      caption.replaceChildren(who, text.slice(who.textContent.length))
+    }
+  } else set(caption, n || !ready.length ? '' : 'Friends to call: ' + ready.map(a => a.title).join(', '))
+  caption.scrollTop = caption.scrollHeight
+}
+
+async function poll() {
+  try {
+    const reply = await fetch('/watch/state', { signal: AbortSignal.timeout(4000) })
+    if (!reply.ok) throw new Error(reply.status)
+    agents = (await reply.json()).agents
+    $('lost')?.remove()
+  } catch {
+    if (!$('lost')) { const el = document.createElement('div'); el.id = 'lost'; el.textContent = 'No answer from the friends server'; document.body.append(el) }
+  }
+  draw()
+  setTimeout(poll, 250)
+}
+
+function listen(url) {
+  const ws = new WebSocket(url)
+  ws.onmessage = event => {
+    const { method, params } = JSON.parse(event.data)
+    if (method === 'conversation.turn') turn = params.state
+    if (method === 'conversation.transcript' && params.text) said = { role: params.role, text: params.text, at: Date.now() }
+  }
+  ws.onclose = () => { turn = ''; setTimeout(listen, 3000, url) }
+}
+
+poll()
+const app = query.get('app')
+if (app) listen(app)
+</script>

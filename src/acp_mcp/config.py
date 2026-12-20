@@ -42,6 +42,7 @@ class AgentConfig:
     file_access: str | None = None
     allow_tools: tuple[str, ...] | None = None
     first_ask: Mapping | None = None
+    display: Mapping | None = None
 
     @classmethod
     def from_dict(cls, name: str, data: Mapping) -> AgentConfig:
@@ -76,6 +77,13 @@ class AgentConfig:
             if not isinstance(hold, (int, float)) or not 0 <= hold <= 10:
                 raise ValueError(f"agent {name!r}: hold_s must be from 0 to 10")
             cfg = replace(cfg, first_ask=hook)
+        if "display" in data:
+            show = data["display"]
+            if not isinstance(show, dict) or show.keys() - {"title", "color", "tools"}:
+                raise ValueError(f"agent {name!r}: display takes title, color and tools")
+            if not isinstance(show.get("tools", {}), dict):
+                raise ValueError(f"agent {name!r}: display tools must map a tool title to a label")
+            cfg = replace(cfg, display=show)
         if cfg.cwd is not None and not (isinstance(cfg.cwd, str) and cfg.cwd.strip()):
             raise ValueError(f"agent {name!r}: cwd must be a non-empty path")
         if "file_access" in data:
