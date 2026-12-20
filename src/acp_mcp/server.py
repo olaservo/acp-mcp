@@ -132,8 +132,9 @@ def build_server(
                 **sess.status(),
             }
         hold_until = time.monotonic() + (hold := announce(sess.agent_name))
-        if hold and sess.current is not None:
-            sess.current.hold_until = hold_until
+        turn = sess.current
+        if hold and turn is not None:
+            turn.hold_until = hold_until
         log.info("ask_agent on %s (%s): %.200s", sess.session_id, sess.agent_name, prompt)
 
         async def report() -> None:
@@ -149,6 +150,8 @@ def build_server(
             await asyncio.wait({task}, timeout=default_wait_s if wait_s is None else wait_s)
             if (left := hold_until - time.monotonic()) > 0:
                 await asyncio.sleep(left)
+                if turn is not None:
+                    turn.hold_until = time.monotonic()  # the sleep can end a little early
         finally:
             if reporter is not None:
                 reporter.cancel()
