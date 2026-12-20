@@ -1,6 +1,7 @@
 import asyncio
 import json
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -210,3 +211,33 @@ def test_first_ask_is_sent_once(monkeypatch):
     for bad in (None, {}, {"url": "file:///x"}, {"url": "http://x", "cmd": "x"}):
         with pytest.raises(ValueError):
             AgentConfig.from_dict("bad", {"url": "ws://x", "first_ask": bad})
+
+
+def test_first_answer_is_held(monkeypatch):
+    class Http:
+        def __init__(self, **_): ...
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_): ...
+        async def post(self, url, json=None):
+            raise httpx.ConnectError("robot is off")
+
+    async def check():
+        broker, conn = make_broker()
+        conn.conn.release.set()
+        hook = {"url": "http://x/ring", "hold_s": 0.3}
+        broker.agents["fake"] = AgentConfig.from_dict("fake", {"url": "ws://x", "first_ask": hook})
+        mcp = build_server(broker)
+        took = []
+        for _ in range(2):
+            start = time.monotonic()
+            assert (await call(mcp, "ask_agent", {"prompt": "go"}))["state"] == "idle"
+            took.append(time.monotonic() - start)
+        assert took[0] >= 0.28 and took[1] < 0.2
+
+    monkeypatch.setattr("acp_mcp.server.httpx.AsyncClient", Http)
+    asyncio.run(check())
+    for bad in (-1, 11, "2", None):
+        with pytest.raises(ValueError):
+            AgentConfig.from_dict("bad", {"url": "ws://x", "first_ask": {"url": "http://x", "hold_s": bad}})

@@ -80,18 +80,20 @@ def build_server(
         except httpx.HTTPError as exc:
             log.warning("first_ask for %s failed: %s", agent, exc or type(exc).__name__)
 
-    def announce(agent: str) -> None:
-        """Sends the agent's first_ask request, without holding up the task."""
+    def announce(agent: str) -> float:
+        """Sends the agent's first_ask request, without holding up the task. Returns how long to hold the answer."""
         now, before = time.monotonic(), last_asked.get(agent)
         last_asked[agent] = now
         hook = broker.agents[agent].first_ask
         if hook is None:
-            return
+            return 0
         again = hook.get("again_after_s")
         if before is None or (again is not None and now - before >= again):
             task = asyncio.create_task(post_first_ask(agent, hook))
             hooks.add(task)
             task.add_done_callback(hooks.discard)
+            return hook.get("hold_s", 0)
+        return 0
 
     @mcp.tool(description=ask_description)
     async def ask_agent(
@@ -128,7 +130,7 @@ def build_server(
                 "error": f"{sess.agent_name} is still working on its earlier task. Wait for it, or cancel it first.",
                 **sess.status(),
             }
-        announce(sess.agent_name)
+        hold_until = time.monotonic() + announce(sess.agent_name)
         log.info("ask_agent on %s (%s): %.200s", sess.session_id, sess.agent_name, prompt)
 
         async def report() -> None:
@@ -142,6 +144,8 @@ def build_server(
         try:
             # The turn is its own task, so it carries on if this wait ends or the client goes away.
             await asyncio.wait({task}, timeout=default_wait_s if wait_s is None else wait_s)
+            if (left := hold_until - time.monotonic()) > 0:
+                await asyncio.sleep(left)
         finally:
             if reporter is not None:
                 reporter.cancel()

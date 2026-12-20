@@ -70,8 +70,11 @@ class AgentConfig:
             hook = data["first_ask"]
             if not isinstance(hook, dict) or not str(hook.get("url", "")).startswith(("http://", "https://")):
                 raise ValueError(f"agent {name!r}: first_ask needs an http url")
-            if hook.keys() - {"url", "json", "again_after_s"}:
-                raise ValueError(f"agent {name!r}: first_ask takes url, json and again_after_s")
+            if hook.keys() - {"url", "json", "again_after_s", "hold_s"}:
+                raise ValueError(f"agent {name!r}: first_ask takes url, json, again_after_s and hold_s")
+            hold = hook.get("hold_s", 0)
+            if not isinstance(hold, (int, float)) or not 0 <= hold <= 10:
+                raise ValueError(f"agent {name!r}: hold_s must be from 0 to 10")
             cfg = replace(cfg, first_ask=hook)
         if cfg.cwd is not None and not (isinstance(cfg.cwd, str) and cfg.cwd.strip()):
             raise ValueError(f"agent {name!r}: cwd must be a non-empty path")
