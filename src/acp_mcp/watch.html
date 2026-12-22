@@ -445,7 +445,7 @@ function drawCaller(n, busy, night) {
   else if (busy.length && turn !== 'speaking') doing = 'On the phone'
   $('caller').className = (busy.length ? 'calling ' : '') + (ringing ? 'ringing' : status ? turn : 'ready')
   set($('doing'), doing)
-  if (night) set($('voice'), n ? '' : status || '')
+  if (night) set($('voice'), status || '')
   const name = $('speaker').querySelector('h1')
   set(name, caller)
   fitLine(name)
@@ -486,9 +486,8 @@ function draw() {
   const n = onCall.length
   document.body.dataset.n = n
   document.body.classList.toggle('crowd', n > 2)
-  const night = desktop?.draw(onCall.map(([agent]) => agent))
-  drawCaller(n, active, night)
-  if (night) return
+  desktop?.draw(n)
+  drawCaller(n, active, desktop && !n)
   for (const [a, i] of onCall) {
     const t = a.turn, el = panel(a, i), list = el.querySelector('.steps')
     const steps = t.steps.map(s => ({ ...s, state: s.state === 'busy' && t.ended_s_ago !== null ? 'done' : s.state }))

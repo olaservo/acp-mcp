@@ -1,6 +1,6 @@
 <style>
   #desktop, .night :is(#title, #mode, #directory, #servers, #speaker, .friend), .night #caller::before,
-  #desktop [hidden], .night.in-call #caption, #question:empty { display: none; }
+  #desktop [hidden] { display: none; }
   body.night { display: block; background: var(--night); }
   body.night #caller, body.night #talk { display: contents; }
   body.night #scene { position: absolute; width: 0; height: 0; }
@@ -66,8 +66,6 @@
     background: var(--paper); box-shadow: var(--shadow); border-radius: 1.65vh;
     border: .6vh solid var(--ink); overflow: hidden; display: flex; flex-direction: column;
   }
-  #window:not(.on-air) #summary,
-  #window.on-air #details, #window:not(.on-air) #expand { display: none; }
   #skyline:has(~ #window:not([hidden])) #mascot { visibility: hidden; }
   #window .strip {
     flex: none; display: flex; align-items: center; gap: .8vw; padding: 0 1.1vw; height: 9.2vh;
@@ -85,30 +83,17 @@
     border: .45vh solid; box-shadow: .3vh .4vh; border-radius: .75vh;
   }
   #window .strip button:hover { background: var(--gold); }
-  #window .strip #expand { order: 1; font-size: 3.75vh; }
-  #summary { flex: 1; display: flex; flex-direction: column; }
-  #callPicture { width: 100%; height: 39.8vh; background: #10505b; border-bottom: var(--line); flex: none; }
-  #callPicture #scene { position: static; width: 100%; height: 100%; }
-  #callPicture #scene #desk { transform: translate(30px, 35px) scale(.9); }
-  #who { flex: 1; text-align: center; display: flex; flex-direction: column; justify-content: center; gap: .5vh; padding: 0 1vh; }
-  #who strong { font: 900 6.45vh/1.1 var(--heavy); letter-spacing: -.04em; margin-bottom: .5vh; }
-  #who :is(strong,span), #activity span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #who span { color: #335659; }
-  #who span:empty { display: none; }
-  #activity { margin: 0 1.25vw; border-top: .35vh solid; display: flex; align-items: center; gap: 1vw; height: 10vh; }
-  #activity .icon { width: 6.4vh; color: var(--ink); background: var(--gold); flex: none; }
-  #activity span { flex: 1; font-size: 4.2vh; }
   #details { padding: 2.5vh 1.3vw; overflow: auto; overflow-wrap: anywhere; }
   #details strong { display: block; color: #205e59; margin-bottom: 1.7vh; }
   #details p { padding: 1.3vh 0; border-bottom: .22vh solid #d7c7ad; }
   #details small { display: block; font-size: 3.4vh; margin-top: .7vh; }
-  body.night #caption:not(:empty), #question:not(:empty) {
+  body.night #caption:not(:empty) {
     position: absolute; left: 1.9%; bottom: 1.5%; width: 58.9%; max-height: 15.8vh; margin: 0;
     font: 750 4.5vh/1.08 Inter, system-ui, sans-serif; border: var(--line); background: var(--paper);
     padding: .8vh 1.35vh; color: var(--ink); border-radius: 1.5vh 1.5vh .25vh;
     box-shadow: 0 .45vh var(--ink); overflow-wrap: anywhere; overflow: hidden; z-index: 1;
   }
-  .night #caption b, #question b { display: inline; margin-right: .35em; color: #9a321e; }
+  .night #caption b { display: inline; margin-right: .35em; color: #9a321e; }
   #lost { z-index: 4; }
   @media (max-aspect-ratio: 3/2) {
     #desktop #menubar, #desktop #menubar #home { font-size: 2.5vw; }
@@ -119,8 +104,59 @@
   @media (prefers-reduced-motion: no-preference) {
     #window:not([hidden]) { animation: open-window .22s ease-out; transform-origin: bottom right; }
     @keyframes open-window { from { transform: translateY(2vh) scale(.97); opacity: .4; } }
-    .night:has(#window.on-air #summary.ringing) .shortcut[data-name=friends] svg { animation: wiggle .28s infinite alternate ease-in-out; }
   }
+
+  /* During a call, the desktop gives both sides of the line the whole display. */
+  body:not(.night) { padding: .9vh; gap: .9vh; }
+  body:not(.night) #caller, .friend { border-radius: 1.65vh; }
+  body:not(.night):not(.crowd) #talk { padding: 0; }
+  .callName, .friend header::after { color: var(--ink); }
+  .callName {
+    display: flex; align-items: center; gap: 1.45vh; padding: 0 2vh;
+    background: var(--paper); height: 12.2vh; border-bottom: var(--line);
+  }
+  .callName svg { flex: none; width: 9.4vh; }
+  .callName h1 { font-size: 7.6vh; letter-spacing: -.045em; }
+  .callName::after, .friend header::after {
+    content: ""; height: 3.4vh; min-width: 3vh; flex: 1;
+    background: repeating-linear-gradient(var(--ink) 0 .38vh, transparent .38vh 1vh);
+  }
+  body:not(.night):not(.crowd) #doing { margin-top: 2vh; font-size: 5.9vh; }
+  body:not(.night):not(.crowd) #mode { margin-top: .6vh; }
+  body:not(.night):not(.crowd) #mode strong { text-transform: capitalize; }
+  body:not(.night):not(.crowd) #caption {
+    margin: 1.55vh 2vh 0; padding: 1.3vh 1.8vh; background: #b4edde; font-weight: 750;
+  }
+  body:not(.night):not(.crowd) #caption b { color: #115654; }
+  .friend header {
+    grid-template-columns: auto minmax(0, max-content) minmax(3vh, 1fr) auto;
+    background: color-mix(in srgb, var(--spot) 30%, var(--paper)); row-gap: 0;
+    padding-block: 0; letter-spacing: -.02em;
+  }
+  .friend header::after { grid-area: 1 / 3; }
+  .friend h2 { font-size: 7.5vh; letter-spacing: -.04em; }
+  .friend .state { grid-area: 1 / 4; margin-bottom: .35vh; font-weight: 800; }
+  .friend .icon { width: 8.3vh; margin-block: 1.7vh; }
+  .friend .runs {
+    padding: 1.2vh var(--pad); margin-inline: calc(-1 * var(--pad)); font-weight: 750;
+    background: #fffefa77; border-top: .28vh solid; font-size: 4.8vh;
+  }
+  .friend .asked b { letter-spacing: .045em; }
+  .friend:not(.many) { gap: 2.25vh; --size: 6vh; }
+  .friend:not(.many) .asked { font-weight: 750; }
+  .friend:not(.many) .asked b { margin-bottom: 1vh; font-size: 3.8vh; }
+  .friend:not(.many) .steps { border-top: .35vh solid var(--ink); padding-top: 1.2vh; }
+  .friend:not(.many) .answer { background: #c2ecda; border-radius: .5vh 2vh 2vh; }
+  .friend.many h2 { font-size: 6.8vh; }
+  .friend.many .icon { width: 6.3vh; margin-block: 1vh; }
+  .friend.many .runs { padding-block: .6vh; font-size: 4.3vh; }
+  .crowd .callName { display: contents; color: var(--paper); }
+  .crowd .callName svg, .crowd .callName::after { display: none; }
+  .crowd .callName h1 { font-size: 6.65vh; }
+  .crowd .friend h2 { font-size: 5.8vh; }
+  .crowd .friend .icon { width: 5.7vh; margin-block: .8vh; }
+  .crowd .friend .runs { padding-block: .45vh; font-size: 4.15vh; }
+  .crowd .friend header::after { height: 2.4vh; }
 </style>
 
 <main id="desktop">
@@ -709,28 +745,18 @@
     <div class="strip">
       <button id="closeWindow" aria-label="Close window">×</button>
       <strong></strong>
-      <button id="expand" aria-label="Show full call">▣</button>
-    </div>
-    <div id="summary">
-      <div id="callPicture"></div>
-      <div id="who">
-        <strong></strong>
-        <span></span>
-        <span></span>
-      </div>
-      <div id="activity">
-        <svg class="icon" viewBox="-25 -25 50 50" aria-hidden="true"><use/></svg>
-        <span></span>
-      </div>
     </div>
     <div id="details" tabindex="0"></div>
   </aside>
-  <div id="question"></div>
 </main>
 
 <script>
 function setupReachySoft() {
   document.title = 'ReachySoft'
+  const bar = document.createElement('div')
+  bar.className = 'callName'
+  bar.append($('home').querySelector('svg').cloneNode(true), $('speaker').querySelector('h1'))
+  $('speaker').prepend(bar)
   const pictures = new Map([
     ['friends', 'friends'], ['orchid', 'orchid'], ['notes', 'notes'], ['hass', 'home'],
     ['pollen_robotics_reachy_mini_search_tool', 'search'],
@@ -744,7 +770,7 @@ function setupReachySoft() {
   const shortcuts = $('shortcuts'), views = $('views'), details = $('details')
   const perPage = 8
   let installed = null, catalog = [], tools = [], profileOnly = false, page = 0
-  let selected = null, call = null, expanded = false, minimized = false
+  let selected = null
   let gridKey, detailKey, nextPage = Date.now() + 12000
 
   // Spaces have owner/name slugs. Custom servers already use their local alias.
@@ -792,12 +818,7 @@ function setupReachySoft() {
       button.setAttribute('aria-label', title(name) + ', enabled for ' + pretty(personality))
     }
     button.onclick = () => {
-      if (call && name === 'friends') {
-        minimized = false
-        closeDetails()
-      } else {
-        selected = selected === name ? null : name
-      }
+      selected = selected === name ? null : name
       render()
     }
     return button
@@ -806,7 +827,7 @@ function setupReachySoft() {
   function grid(names) {
     const count = Math.max(1, Math.ceil(names.length / perPage))
     if (page >= count) page = 0
-    if (count > 1 && !call && !selected && !shortcuts.contains(document.activeElement) && Date.now() > nextPage) {
+    if (count > 1 && !selected && !shortcuts.contains(document.activeElement) && Date.now() > nextPage) {
       page = (page + 1) % count
       nextPage = Date.now() + 12000
     }
@@ -826,7 +847,7 @@ function setupReachySoft() {
       nextPage = Date.now() + 12000
     }
     for (const button of shortcuts.querySelectorAll('button')) {
-      button.setAttribute('aria-pressed', String(button.dataset.name === (selected || (call && 'friends'))))
+      button.setAttribute('aria-pressed', String(button.dataset.name === selected))
       fitLine(button.querySelector('span'))
     }
   }
@@ -844,7 +865,6 @@ function setupReachySoft() {
     if (detailKey === key) return
     detailKey = key
     strip.textContent = all ? 'Tools' : title(selected)
-    panel.style.removeProperty('--tint')
     details.replaceChildren()
     const label = document.createElement('strong')
     const items = all ? tools : tools.filter(t => t.startsWith(selected + '__'))
@@ -869,70 +889,26 @@ function setupReachySoft() {
     details.scrollTop = 0
   }
 
-  function showCall() {
-    detailKey = null
-    const t = call.turn
-    set(strip, 'Friends')
-    const color = /^#[0-9a-f]{6}$/i.test(call.color) ? call.color : COLORS[0]
-    panel.style.setProperty('--tint', 'color-mix(in srgb, ' + color + ' 30%, #fffaf1)')
-    $('summary').className = 'calling ' + t.state
-    const lines = $('who').children
-    const values = [call.title, call.harness, call.model]
-    values.forEach((value, i) => {
-      set(lines[i], value || '')
-      fitLine(lines[i])
-    })
-    const step = t.steps.findLast(s => s.state === 'busy')
-    const activity = $('activity').querySelector('span')
-    const action = t.state === 'working' ? step?.text || 'Thinking…' : STATES[t.state]
-    set(activity, action)
-    fitLine(activity, .76)
-    $('activity').querySelector('use').setAttribute('href', '#' + friendIcon(call))
-    const question = $('question'), label = caller + ' asks '
-    if (question.textContent !== label + t.prompt) {
-      const who = document.createElement('b')
-      who.textContent = label
-      question.replaceChildren(who, t.prompt)
-    }
-    fit(question, 4.6, 3.9)
-  }
-
   function render() {
     const names = serversToShow()
     if (selected && selected !== '*' && !names.includes(selected)) closeDetails()
-    const onAir = !!call && !minimized && !selected
-    document.body.classList.toggle('in-call', !!call)
-    panel.hidden = !selected && !onAir
-    panel.classList.toggle('on-air', onAir)
+    panel.hidden = !selected
     set($('clock'), clock.format(new Date()))
     const profileName = $('personality').querySelector('span')
     set(profileName, personality ? pretty(personality) : app ? 'Waiting for Reachy' : caller)
     $('personality').querySelector('use').setAttribute('href', music() ? '#musicmark' : '#eyes')
-    if (onAir) showCall()
-    else {
-      set($('question'), '')
-      if (selected) listDetails()
+    if (selected) {
+      listDetails()
+      fitLine(strip)
     }
-    if (!panel.hidden) fitLine(strip)
     grid(names)
   }
 
-  function updateDesktop(current) {
-    const next = current.length === 1 ? current[0] : null
-    if (call?.turn.id !== next?.turn.id || current.length > 1) {
-      closeDetails()
-      minimized = expanded = false
-      if (next) { page = 0; profileOnly = false }
-    }
-    call = next
-    // The small window is for one live call. Give answers and group calls the full screen.
-    const night = !current.length || (!!call && !expanded && !call.turn.answer && call.turn.ended_s_ago === null)
-    document.body.classList.toggle('night', night)
-    // Move the original animated scene so the handset and antennas follow call state.
-    const scene = $('scene'), parent = night && call ? $('callPicture') : $('caller')
-    if (scene.parentNode !== parent) parent.append(scene)
-    if (night) render()
-    return night
+  function updateDesktop(count) {
+    const idle = count === 0
+    if (!idle && document.body.classList.contains('night')) closeDetails()
+    document.body.classList.toggle('night', idle)
+    if (idle) render()
   }
 
   $('view').onclick = () => {
@@ -963,17 +939,14 @@ function setupReachySoft() {
     render()
   }
   $('closeWindow').onclick = () => {
-    if (!selected) minimized = true
     closeDetails()
     render()
   }
-  $('expand').onclick = () => { expanded = true; draw() }
   $('pages').onclick = () => { page++; closeDetails(); render() }
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && document.body.classList.contains('night')) {
       closeDetails()
-      minimized = expanded = false
-      draw()
+      render()
     }
   })
   document.addEventListener('click', event => {

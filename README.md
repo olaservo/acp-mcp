@@ -101,7 +101,7 @@ The file modes require an existing folder, a recognised tool name (`Read`, `read
 
 An agent's optional `display` sets how its panel looks: `{"title": "Music teacher", "color": "#7a2fb5", "tools": {"notes/read_note": "Reading a note"}}`. `tools` gives tool titles plainer names. Each panel also names the agent program and its model. The program is the name it gives when it connects. The model is the one the session reports, or else the `--model` in the agent's `command`, or else `model` in `display`. fast-agent 0.10.86 does not report its model.
 
-ReachySoft uses `tool_spaces.list` for the icons and `profile_tools.get` for the gold badges. A badge means the personality has tools from that server. Select an icon to see its details. The Friends window opens automatically during a call. Answers and group calls get the full screen, then the desktop returns after the linger time.
+ReachySoft uses `tool_spaces.list` for the icons and `profile_tools.get` for the gold badges. A badge means the personality has tools from that server. Select an icon to see its details. From the first ring through the answer, the call fills the screen. Reachy appears beside one or two friends, or above a grid for three or four. The desktop returns after the linger time.
 
 `uv run python scripts/watch_demo.py` plays made-up calls with no agents. It prints the original page address first and the ReachySoft address second. Add `--idle` to browse the desktop without incoming calls.
 
