@@ -4,7 +4,7 @@ An MCP server that fronts an [ACP](https://agentclientprotocol.com/) client. A v
 
 Built for the Reachy Mini conversation app's Tools page (remote Streamable-HTTP MCP servers), but any MCP client works.
 
-[Try the separate ACP v2 Preview setup for Reachy](REACHY-V2.md) with Codex or Claude on port 8772. Existing configurations keep using v1.
+[Try the separate ACP v2 Preview setup for Reachy](REACHY-V2.md) with Codex or Claude on port 8772. Existing configurations keep using v1. See [how we tested](#how-we-tested).
 
 ## How Reachy calls an agent
 
@@ -119,6 +119,22 @@ An agent's optional `display` sets how its panel looks: `{"title": "Music teache
 ReachySoft uses `tool_spaces.list` for the icons and `profile_tools.get` for the gold badges. A badge means the personality has tools from that server. Select an icon to see its details. From the first ring through the answer, the call fills the screen. Reachy appears beside one or two friends, or above a grid for three or four. The desktop returns after the linger time.
 
 `uv run python scripts/watch_demo.py` plays made-up calls with no agents. It prints the original page address first and the ReachySoft address second. Add `--idle` to browse the desktop without incoming calls.
+
+## How we tested
+
+On 2026-12-31 we checked the bridge on Windows 11 Pro (64-bit, build 26300) with Python 3.12.8, Node.js 24.19.0, `agent-client-protocol` 1.2.0 and the MCP Python SDK 1.29.1. Both the robot and the separate Raspberry Pi 5 ran Debian 13 on ARM64.
+
+| Setup | What we checked |
+|---|---|
+| Windows, automated tests | Scripted peers exercised v1 and v2 together, including streamed answers, permission denial, cancellation, reconnects and suppression of stale replies. A separate local WebSocket peer checked the v1 handshake and streaming. |
+| Windows, real ACP v2 adapters | Codex 0.180.0 via codex-acp 2.18.0 answered prompts and stopped mid-stream. Claude Code 2.1.358 via claude-agent-acp 0.120.1 opened and closed a session. We sent no prompt to Claude. |
+| Reachy Mini Wireless, conversation app 1.3.1, Python 3.12.13 | The installed MCP client called the Windows bridge over an authenticated SSH tunnel. Typed questions checked follow-up memory, progress and hang-up with real Codex. |
+| Reachy Mini, automatic reply | We simulated a user speaking and a voice response in progress. The installed app queued one speech request after the pause. Cancelling a second call kept the partial answer out of the queue. The microphone, speaker and live voice model were off. Spoken timing and voice tool selection remain untested. |
+| Raspberry Pi 5, Python 3.13.5, Node.js 24.24.0 | After restarting the v1 service, Reachy's saved LAN connection saw idle sessions for two fast-agent 0.11.10 agents and Pi 1.12.0 via pi-acp 0.0.36. This checked connectivity and session setup only. |
+
+On Windows and the Pi, fast-agent 0.11.10 accepted v1. When offered v2 it claimed v2 but omitted the required `info` field. Keep it on v1 while [fast-agent #1273](https://github.com/evalstate/fast-agent/issues/1273) applies. See the [version survey](https://carbonbasedcontent.com/experiments/#/index/client-surveys/2026-12-31-acp-version-negotiation) for handshake evidence, including goose.
+
+Run `uv run --frozen pytest -q` for the automated suite. The [Reachy v2 runbook](REACHY-V2.md) covers the real Codex check, silent robot setup and optional voice rehearsal.
 
 ## Observed with goose 1.64.0 (2026-12-17)
 
