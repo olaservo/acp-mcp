@@ -6,6 +6,18 @@ Built for the Reachy Mini conversation app's Tools page (remote Streamable-HTTP 
 
 [Try the separate ACP v2 Preview setup for Reachy](REACHY-V2.md) with Codex or Claude on port 8772. Existing configurations keep using v1.
 
+## How Reachy calls an agent
+
+```mermaid
+flowchart TB
+    user(["Person"]) <-->|"Speech"| app["Reachy Mini conversation app<br/>MCP client"]
+    app <-->|"MCP · Streamable HTTP"| bridge["acp-mcp<br/>MCP server and ACP client"]
+    bridge <-->|"ACP v1 · default<br/>WebSocket or stdio"| legacy["v1 agent<br/>e.g. goose"]
+    bridge <-->|"ACP v2 Preview · opt-in<br/>stdio"| preview["v2 adapter and agent<br/>e.g. Codex or Claude"]
+```
+
+Reachy uses the same four tools for both paths. The bridge selects the ACP version per agent, so one bridge can serve both versions. With v1, the prompt reply ends the turn. With v2, the reply gives a message ID. The bridge waits for both that ID and the agent's idle update before returning the final answer.
+
 ## Tools
 
 | Tool | What it does |
@@ -56,13 +68,14 @@ The client declares no filesystem or terminal capability, so the agent does its 
 
 An agent started from a `command` inherits the server environment plus its own `env`, excluding `ACP_MCP_*` variables, so it finds the owner's sign-in and settings. Its stderr goes to this server's log, prefixed with the agent's name. On Windows, name the script itself for an npm-installed agent, for example `["npx.cmd", "-y", "@agentclientprotocol/claude-agent-acp"]`.
 
-Speaks ACP v1 through `agent-client-protocol` 1.1.0. goose 1.64.0 answers `initialize` with version 1 whatever is offered, and the SDK's v2 Preview support is under `acp.experimental`.
+The bridge uses `agent-client-protocol` 1.2.0 with ACP v1 by default. goose 1.64.0 answers `initialize` with version 1 whatever is offered, and the SDK's v2 Preview support is under `acp.experimental`.
 
 ## Phone a friend
 
 [The Windows example](friends.example.json) configures goose, Claude Code, Codex and fast-agent over stdio. Use a separate empty folder for each friend. Point the goose command at the intended binary, check the adapter versions are available in the local npm cache, and configure each agent's own permissions and sign-in before running. The sample uses the same machine for the bridge and the agents. Starting the bridge warms all four agents. Prompts can incur provider charges.
 
 ```powershell
+$env:CLAUDE_CODE_EXECUTABLE = (Get-Command claude.exe).Source
 $env:ACP_MCP_AGENTS_FILE = (Resolve-Path .\friends.example.json).Path
 $env:ACP_MCP_CWD = Join-Path $HOME "reachy-friends"
 foreach ($name in "goose", "claude", "codex", "fast") {
