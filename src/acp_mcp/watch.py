@@ -99,7 +99,12 @@ def snapshot(broker: Broker) -> dict:
                 "color": display.get("color"),
                 "harness": harness(connection.agent_info) if connection else None,
                 "model": model(config, session),
-                "connected": bool(connection and connection.conn),
+                "connected": bool(
+                    connection
+                    and connection.conn
+                    and (config.protocol_version == 1 or any(not s.closed for s in sessions))
+                ),
+                "protocol_version": (connection.agent_info or {}).get("protocol_version") if connection else None,
                 "turn": describe_turn(turn, display.get("tools") or {}) if turn else None,
             }
         )

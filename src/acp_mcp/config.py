@@ -43,9 +43,18 @@ class AgentConfig:
     allow_tools: tuple[str, ...] | None = None
     first_ask: Mapping | None = None
     display: Mapping | None = None
+    protocol_version: int = 1
 
     @classmethod
     def from_dict(cls, name: str, data: Mapping) -> AgentConfig:
+        version = data.get("protocol_version", 1)
+        if type(version) is not int or version not in (1, 2):
+            raise ValueError(f"agent {name!r}: protocol_version must be 1 or 2")
+        if version == 2:
+            if data.get("url") or not data.get("command"):
+                raise ValueError(f"agent {name!r}: ACP v2 needs a stdio command")
+            if data.get("file_access", "none") != "none" or data.get("allow_tools"):
+                raise ValueError(f"agent {name!r}: ACP v2 rejects all permission requests")
         command = data.get("command")
         if isinstance(command, str):
             command = (command,)
@@ -53,6 +62,7 @@ class AgentConfig:
             command = tuple(command)
         cfg = cls(
             name=name,
+            protocol_version=version,
             url=data.get("url"),
             token_env=data.get("token_env"),
             token=data.get("token"),
@@ -105,6 +115,8 @@ class AgentConfig:
     def describe(self) -> dict:
         return {
             "name": self.name,
+            "protocol_version": self.protocol_version,
+            **({"permissions": "reject all"} if self.protocol_version == 2 else {}),
             "description": self.description,
             "file_access": self.file_access,
             "allow_tools": None if self.allow_tools is None else list(self.allow_tools),

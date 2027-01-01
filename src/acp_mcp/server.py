@@ -71,6 +71,13 @@ def build_server(
     elif (only := next(iter(broker.agents.values()))).description:
         ask_description += f"\n\nThe agent is {only.name}: {only.description}"
 
+    if any(agent.protocol_version == 2 for agent in broker.agents.values()):
+        ask_description += (
+            "\n\nFor ACP v2, a message ID only confirms receipt. Wait for idle before speaking the final answer. "
+            "If there is an error, tell the person what failed. A positive background_count means separate work "
+            "may continue after the answer."
+        )
+
     last_asked: dict[str, float] = {}
     hooks: set[asyncio.Task] = set()
 
@@ -128,8 +135,8 @@ def build_server(
             task = sess.start(prompt)
         except AgentBusy:
             return {
-                "error": f"{sess.agent_name} is still working on its earlier task. Wait for it, or cancel it first.",
                 **sess.status(),
+                "error": f"{sess.agent_name} is still working on its earlier task. Wait for it, or cancel it first.",
             }
         hold_until = time.monotonic() + (hold := announce(sess.agent_name))
         turn = sess.current
@@ -267,6 +274,7 @@ def main(argv: list[str] | None = None) -> None:
             finally:
                 if warm_up is not None:
                     warm_up.cancel()
+                    await asyncio.gather(warm_up, return_exceptions=True)
                 await broker.close()
 
     app.router.lifespan_context = lifespan

@@ -4,6 +4,8 @@ An MCP server that fronts an [ACP](https://agentclientprotocol.com/) client. A v
 
 Built for the Reachy Mini conversation app's Tools page (remote Streamable-HTTP MCP servers), but any MCP client works.
 
+[Try the separate ACP v2 Preview setup for Reachy](REACHY-V2.md) with Codex or Claude on port 8772. Existing configurations keep using v1.
+
 ## Tools
 
 | Tool | What it does |

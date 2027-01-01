@@ -380,7 +380,7 @@ function fit(el, max, min) {
   sizes.set(el, key())
 }
 
-const runs = agent => [agent.harness, agent.model].filter(Boolean).join(' · ')
+const runs = agent => [agent.harness, agent.protocol_version === 2 && 'ACP v2', agent.model].filter(Boolean).join(' · ')
 
 function fitLine(el, floor = .65) {
   const key = [el.textContent, el.clientWidth, innerHeight, document.body.dataset.n].join('/')

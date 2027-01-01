@@ -28,6 +28,7 @@ from acp.schema import (
     UserMessageChunk,
 )
 
+from . import preview
 from .config import AgentConfig, PermissionPolicy, allow_file_request
 
 log = logging.getLogger(__name__)
@@ -70,10 +71,12 @@ class Turn:
     events: list[dict] = field(default_factory=list)
     inputs: dict[str, Any] = field(default_factory=dict)
     hold_until: float | None = None
+    foreground: preview.Foreground | None = None
+    message_id: str | None = None
 
     @property
     def answer(self) -> str:
-        return "".join(self.text)
+        return self.foreground.answer if self.foreground else "".join(self.text)
 
     @property
     def elapsed_s(self) -> float:
@@ -84,14 +87,15 @@ class Turn:
         if self.tool_calls:
             last = list(self.tool_calls.values())[-1]
             return f"{last.get('status') or 'pending'}: {last.get('title')}"
-        if self.text:
-            return self.answer[-120:]
+        if answer := self.answer:
+            return answer[-120:]
         if self.thoughts:
             return "thinking"
         return None
 
     def snapshot(self) -> dict:
         return {
+            **({"message_id": self.message_id} if self.foreground else {}),
             "prompt": self.prompt,
             "stop_reason": self.stop_reason,
             "cancel_requested": self.cancel_requested,
@@ -157,6 +161,8 @@ class AgentSession:
         self.current: Turn | None = None
         self.history: list[Turn] = []
         self.closed = False
+        self.acp_state: str | None = None
+        self.background_count: int | None = None
         self.model: str | None = None
         self._task: asyncio.Task[Turn] | None = None
 
@@ -174,6 +180,11 @@ class AgentSession:
         """The current turn, or the last one. Same shape as an ask_agent result."""
         turn = self.current or (self.history[-1] if self.history else None)
         return {
+            **(
+                {"protocol_version": 2, "acp_state": self.acp_state, "background_count": self.background_count}
+                if self.connection.config.protocol_version == 2
+                else {}
+            ),
             "session": self.session_id,
             "agent": self.agent_name,
             "state": self.state,
@@ -184,19 +195,24 @@ class AgentSession:
         """Begin a turn and return its task. The turn keeps running if the caller stops waiting."""
         if self.closed:
             raise UnknownSession(self.session_id)
-        if self.current is not None:
+        if self.current is not None or self.acp_state in ("running", "requires_action"):
             raise AgentBusy(self.session_id)
         turn = Turn(prompt=text)
+        if self.connection.config.protocol_version == 2:
+            turn.foreground = preview.Foreground()
         self.current = turn
         self._task = asyncio.create_task(self._run(turn), name=f"turn-{self.session_id}")
         return self._task
 
     async def _run(self, turn: Turn) -> Turn:
         try:
-            response = await self.connection.conn.prompt(
-                session_id=self.session_id, prompt=[TextContentBlock(text=turn.prompt)]
-            )
-            turn.stop_reason = response.stop_reason
+            if turn.foreground:
+                await preview.prompt(self.connection.conn, self.session_id, turn, self.connection.process)
+            else:
+                response = await self.connection.conn.prompt(
+                    session_id=self.session_id, prompt=[TextContentBlock(text=turn.prompt)]
+                )
+                turn.stop_reason = response.stop_reason
         except RequestError as exc:
             turn.error = f"agent error: {exc}"
             turn.stop_reason = "error"
@@ -221,17 +237,37 @@ class AgentSession:
         return await self.start(text)
 
     async def cancel(self) -> bool:
-        if self.current is None:
+        if self.closed:
             return False
-        self.current.cancel_requested = True
-        await self.connection.conn.cancel(session_id=self.session_id)
+        if self.current is None:
+            if self.acp_state in ("running", "requires_action"):
+                await self.connection.conn.cancel_session(session_id=self.session_id)
+                return True
+            return False
+        turn = self.current
+        if turn.foreground and turn.foreground.idle.is_set():
+            return False
+        turn.cancel_requested = True
+        if turn.foreground:
+            if turn.foreground.submitted:
+                await self.connection.conn.cancel_session(session_id=self.session_id)
+        else:
+            await self.connection.conn.cancel(session_id=self.session_id)
         return True
 
     def on_update(self, update: Any) -> None:
+        if self.connection.config.protocol_version == 2 and update.session_update == "state_update":
+            # This snapshot belongs to the session even after the voice turn has ended.
+            self.acp_state = update.state
+            background = getattr(update, "background", None)
+            self.background_count = None if background is None else len(background)
         if (options := getattr(update, "config_options", None)) is not None:
             self.model = reported_model(options) or self.model
         if self.current is not None:
-            self.current.apply(update)
+            if self.current.foreground:
+                self.current.foreground.update(self.current, update)
+            else:
+                self.current.apply(update)
         else:
             log.debug(
                 "update outside a turn on %s: %s",
@@ -247,49 +283,26 @@ class AgentConnection:
         self.config = config
         self.policy = policy
         self.cwd = str((Path(cwd) / config.cwd).resolve()) if config.cwd else cwd
-        self.conn: ClientSideConnection | None = None
+        self.conn: ClientSideConnection | preview.v2.ClientSideConnection | None = None
+        self.process: asyncio.subprocess.Process | None = None
         self.sessions: dict[str, AgentSession] = {}
         self.agent_info: dict | None = None
         self._lock = asyncio.Lock()
         self._stdio_cm: Any = None
         self._stderr_task: asyncio.Task | None = None
 
-    async def ensure_connected(self) -> ClientSideConnection:
+    async def ensure_connected(self) -> ClientSideConnection | preview.v2.ClientSideConnection:
         async with self._lock:
+            if self.process is not None and self.process.returncode is not None:
+                await self.close()
             if self.conn is not None:
                 return self.conn
-            if self.config.url:
-                from acp.ws.client import create_websocket_stream
-
-                headers = {}
-                if token := self.config.resolve_token():
-                    headers["X-Secret-Key"] = token
-                transport = await create_websocket_stream(self.config.url, headers=headers)
-                conn = connect_to_agent(self, transport)
-            else:
-                from acp import spawn_agent_process
-
-                command = list(self.config.command or ())
-                # Keep the owner's sign-in environment, without passing the bridge
-                # token or other friends' configuration down to each child.
-                env = {**os.environ, **(self.config.env or {})}
-                env = {k: v for k, v in env.items() if not k.upper().startswith("ACP_MCP_")}
-                self._stdio_cm = spawn_agent_process(
-                    self,
-                    command[0],
-                    *command[1:],
-                    env=env,
-                    cwd=self.cwd if self.config.cwd else None,
-                    transport_kwargs={"limit": STDIO_LINE_LIMIT},
-                )
-                conn, process = await self._stdio_cm.__aenter__()
-                self._stderr_task = asyncio.create_task(self._log_stderr(process.stderr))
-            init = await conn.initialize(
-                protocol_version=PROTOCOL_VERSION,
-                client_capabilities=ClientCapabilities(),
-                client_info=Implementation(name="acp-mcp", version="0.1.0"),
-            )
-            info = init.agent_info
+            try:
+                conn, init = await self._connect()
+            except BaseException:
+                await self.close()
+                raise
+            info = init.info if self.config.protocol_version == 2 else init.agent_info
             self.agent_info = {
                 "protocol_version": init.protocol_version,
                 "name": getattr(info, "name", None),
@@ -299,6 +312,45 @@ class AgentConnection:
             log.info("connected to %s (%s)", self.config.name, self.agent_info)
             return conn
 
+    async def _connect(self):
+        if self.config.url:
+            from acp.ws.client import create_websocket_stream
+
+            headers = {}
+            if token := self.config.resolve_token():
+                headers["X-Secret-Key"] = token
+            transport = await create_websocket_stream(self.config.url, headers=headers)
+            conn = connect_to_agent(self, transport)
+        else:
+            from acp.transports import spawn_stdio_transport
+
+            # Keep the owner's sign-in environment without passing the bridge token or other friends' config.
+            env = {**os.environ, **(self.config.env or {})}
+            env = {k: v for k, v in env.items() if not k.upper().startswith("ACP_MCP_")}
+            transport_cm = spawn_stdio_transport(
+                *self.config.command,
+                env=env,
+                cwd=self.cwd if self.config.cwd else None,
+                limit=STDIO_LINE_LIMIT,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            reader, writer, self.process = await transport_cm.__aenter__()
+            self._stdio_cm = transport_cm
+            self._stderr_task = asyncio.create_task(self._log_stderr(self.process.stderr))
+            if self.config.protocol_version == 2:
+                return await preview.initialize(self, writer, reader)
+            conn = connect_to_agent(self, writer, reader)
+        try:
+            init = await conn.initialize(
+                protocol_version=PROTOCOL_VERSION,
+                client_capabilities=ClientCapabilities(),
+                client_info=Implementation(name="acp-mcp", version="0.1.0"),
+            )
+            return conn, init
+        except BaseException:
+            await conn.close()
+            raise
+
     async def _log_stderr(self, stream: asyncio.StreamReader | None) -> None:
         """Drain the agent's stderr so it cannot fill up and stall, and keep it in the log."""
         while stream is not None and (line := await stream.readline()):
@@ -306,7 +358,15 @@ class AgentConnection:
 
     async def new_session(self) -> AgentSession:
         conn = await self.ensure_connected()
-        response = await conn.new_session(cwd=self.cwd)
+        if self.config.protocol_version == 2:
+            try:
+                async with asyncio.timeout(preview.SETUP_LIMIT_S):
+                    response = await conn.new_session(cwd=self.cwd, mcp_servers=[])
+            except (ConnectionError, TimeoutError):
+                await self.drop()
+                raise
+        else:
+            response = await conn.new_session(cwd=self.cwd)
         session = AgentSession(self, response.session_id)
         session.model = reported_model(response.config_options)
         self.sessions[session.session_id] = session
@@ -319,10 +379,14 @@ class AgentConnection:
 
     async def close(self) -> None:
         current = asyncio.current_task()
+        pending = []
         for session in self.sessions.values():
             session.closed = True
             if session._task is not None and session._task is not current and not session._task.done():
                 session._task.cancel()
+                pending.append(session._task)
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
         if self.conn is not None:
             conn, self.conn = self.conn, None
             try:
@@ -330,10 +394,12 @@ class AgentConnection:
             except Exception:  # noqa: BLE001, S110 - already dead
                 pass
         if self._stdio_cm is not None:
-            await self._stdio_cm.__aexit__(None, None, None)
-            self._stdio_cm = None
+            manager, self._stdio_cm = self._stdio_cm, None
+            await manager.__aexit__(None, None, None)
+            self.process = None
         if self._stderr_task is not None:
             self._stderr_task.cancel()
+            await asyncio.gather(self._stderr_task, return_exceptions=True)
             self._stderr_task = None
 
     # --- ACP Client protocol ---------------------------------------------------------------
@@ -465,6 +531,8 @@ class Broker:
         # A first call can arrive while this agent is warming up.
         async with self._session_locks.setdefault(agent, asyncio.Lock()):
             default = connection.sessions.get(self.default_sessions.get(agent, ""))
+            if connection.process is not None and connection.process.returncode is not None:
+                await connection.close()
             if not new_session and default and not default.closed:
                 return default
             session = await connection.new_session()
