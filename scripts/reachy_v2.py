@@ -35,6 +35,9 @@ def profile(friend: str, root: Path, npm_root: Path) -> dict:
             "file_access": "none",
             "description": f"Ask {name} a question. Keep the answer short enough to say aloud.",
         }
+        # The adapter may bundle an older CLI than the user's native installation.
+        if name == "claude" and not os.getenv("CLAUDE_CODE_EXECUTABLE") and (cli := shutil.which("claude")):
+            agents[name]["env"] = {"CLAUDE_CODE_EXECUTABLE": cli}
     return agents
 
 
