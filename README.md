@@ -98,14 +98,20 @@ The file modes require an existing folder, a recognised tool name (`Read`, `read
 |---|---|
 | `caller=Reachy` | Name of the caller. |
 | `app=ws://<robot>:7860/rpc` | Also show what the Reachy Mini conversation app hears and says, its personality, and the MCP servers that personality has tools from. The servers are the ones set up, which may not all be running. The page only reads. |
-| `view=reachysoft` | Show the ReachySoft desktop between calls. Add `app` to get the installed servers and active personality from Reachy. |
 | `linger=25` | Seconds the panels stay after the last agent has finished. |
 
 An agent's optional `display` sets how its panel looks: `{"title": "Music teacher", "color": "#7a2fb5", "tools": {"notes/read_note": "Reading a note"}}`. `tools` gives tool titles plainer names. Each panel also names the agent program and its model. The program is the name it gives when it connects. The model is the one the session reports, or else the `--model` in the agent's `command`, or else `model` in `display`. fast-agent 0.10.86 does not report its model.
 
-ReachySoft uses `tool_spaces.list` for the icons and `profile_tools.get` for the gold badges. A badge means the personality has tools from that server. Select an icon to see its details. From the first ring through the answer, the call fills the screen. Reachy appears beside one or two friends, or above a grid for three or four. The desktop returns after the linger time.
+External displays can read the same local JSON feed at `GET /watch/state`. It returns an `agents` array with
+display names, connection status, harness, model, optional protocol version and the latest turn for each agent.
+The feed has the same loopback restriction as the monitor. It includes prompts and replies.
 
-`uv run python scripts/watch_demo.py` plays made-up calls with no agents. It prints the original page address first and the ReachySoft address second. Add `--idle` to browse the desktop without incoming calls.
+ReachySoft and its Songbook now live in the separate `reachysoft` repository. An old `?view=reachysoft`
+bookmark on this server opens the classic monitor. Run `python serve.py --bridge-port 8770` in ReachySoft
+and point the kiosk at `http://127.0.0.1:8780/`, preserving any `app`, `caller` and `linger` settings.
+Use your actual bridge port if different.
+
+`uv run python scripts/watch_demo.py` plays made-up calls without agents. Add `--idle` to browse the directory.
 
 ## Observed with goose 1.64.0 (2026-12-17)
 

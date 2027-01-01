@@ -146,7 +146,6 @@ async def main(*, idle: bool) -> None:
     )
     url = f"http://127.0.0.1:{PORT}/watch?linger=12&app=ws://127.0.0.1:{PORT}/rpc"
     print(url, flush=True)
-    print(f"{url}&view=reachysoft", flush=True)
     shows = None if idle else asyncio.create_task(show())
     try:
         await server.serve()
@@ -157,7 +156,7 @@ async def main(*, idle: bool) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--idle", action="store_true", help="Keep the desktop available without incoming calls.")
+    parser.add_argument("--idle", action="store_true", help="Show the directory without incoming calls.")
     try:
         asyncio.run(main(idle=parser.parse_args().idle))
     except KeyboardInterrupt:

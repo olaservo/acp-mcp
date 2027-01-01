@@ -349,7 +349,6 @@
   <div class="answer"></div>
 </template>
 
-<!-- Optional desktop -->
 <script>
 // ?caller=Reachy      who is calling
 // ?app=ws://…/rpc     the Reachy Mini conversation app, for what is being said, its personality and its tools
@@ -437,7 +436,7 @@ function panel(agent, index) {
   return el
 }
 
-function drawCaller(n, busy, night) {
+function drawCaller(n, busy) {
   const ringing = busy.some(a => a.turn.state === 'ringing')
   const status = { listening: 'Listening', thinking: 'Thinking', speaking: 'Talking' }[turn]
   let doing = status || (n ? 'Call ended' : 'Ready')
@@ -445,7 +444,6 @@ function drawCaller(n, busy, night) {
   else if (busy.length && turn !== 'speaking') doing = 'On the phone'
   $('caller').className = (busy.length ? 'calling ' : '') + (ringing ? 'ringing' : status ? turn : 'ready')
   set($('doing'), doing)
-  if (night) set($('voice'), status || '')
   const name = $('speaker').querySelector('h1')
   set(name, caller)
   fitLine(name)
@@ -464,10 +462,10 @@ function drawCaller(n, busy, night) {
       who.textContent = label
       caption.replaceChildren(who, said.text)
     }
-    fit(caption, night ? 5 : [8, 6.2, 5.6][n] || 5, 3.8)
+    fit(caption, [8, 6.2, 5.6][n] || 5, 3.8)
   } else {
     set(caption, '')
-    if (!n && !night) directory()
+    if (!n) directory()
   }
 }
 
@@ -486,8 +484,7 @@ function draw() {
   const n = onCall.length
   document.body.dataset.n = n
   document.body.classList.toggle('crowd', n > 2)
-  desktop?.draw(n)
-  drawCaller(n, active, desktop && !n)
+  drawCaller(n, active)
   for (const [a, i] of onCall) {
     const t = a.turn, el = panel(a, i), list = el.querySelector('.steps')
     const steps = t.steps.map(s => ({ ...s, state: s.state === 'busy' && t.ended_s_ago !== null ? 'done' : s.state }))
@@ -541,7 +538,6 @@ function listen(url) {
     if (ws.readyState !== WebSocket.OPEN) return
     const params = profile ? { profile } : {}
     ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'profile_tools.get', params }))
-    if (desktop) ws.send(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tool_spaces.list', params: {} }))
   }
   const again = setInterval(ask, 60000)
   ws.onopen = () => ask()
@@ -550,9 +546,7 @@ function listen(url) {
     if (id === 1 && result) {
       personality = result.profile.split('/').pop().replaceAll('_', ' ')
       servers = [...new Set(result.enabled_tools.map(serverOf))].filter(Boolean)
-      desktop?.profile(result)
     }
-    if (id === 2) desktop?.inventory(result?.spaces)
     if (method === 'conversation.personality') ask(params.profile)
     if (method === 'conversation.turn') turn = params.state
     if (method === 'conversation.transcript' && params.text) said = { role: params.role, text: params.text, at: Date.now() }
@@ -560,14 +554,12 @@ function listen(url) {
   ws.onclose = () => {
     turn = personality = ''
     servers = []
-    desktop?.disconnect()
     clearInterval(again)
     setTimeout(listen, 3000, url)
   }
 }
 
 const app = query.get('app')
-const desktop = $('desktop') ? setupReachySoft() : null
 poll()
 if (app) listen(app)
 </script>
